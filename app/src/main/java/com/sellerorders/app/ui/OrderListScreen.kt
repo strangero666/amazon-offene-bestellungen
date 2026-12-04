@@ -25,7 +25,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private enum class Filter(val label: String) { ALL("Alle"), CANCEL("Stornoanfragen"), MESSAGES("Mit Nachricht"), OVERDUE("Überfällig"), TODAY("Heute fällig") }
+private enum class Filter(val label: String) { ALL("Alle"), CANCEL("Stornoanfragen"), MESSAGES("Mit Nachricht"), ADDRESS("Adresse prüfen"), OVERDUE("Überfällig"), TODAY("Heute fällig") }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -37,6 +37,7 @@ fun OrderListScreen(state: UiState, vm: OrdersViewModel) {
             Filter.ALL -> true
             Filter.CANCEL -> o.hasCancellationRequest
             Filter.MESSAGES -> state.messagesFor(o.orderId).isNotEmpty()
+            Filter.ADDRESS -> state.needsAddressCheck(o.orderId)
             Filter.OVERDUE -> o.isOverdue()
             Filter.TODAY -> o.isDueToday()
         }
@@ -98,6 +99,7 @@ fun OrderListScreen(state: UiState, vm: OrdersViewModel) {
                                 Filter.ALL -> state.orders.size
                                 Filter.CANCEL -> state.orders.count { it.hasCancellationRequest }
                                 Filter.MESSAGES -> state.orders.count { state.messagesFor(it.orderId).isNotEmpty() }
+                                Filter.ADDRESS -> state.orders.count { state.needsAddressCheck(it.orderId) }
                                 Filter.OVERDUE -> state.orders.count { it.isOverdue() }
                                 Filter.TODAY -> state.orders.count { it.isDueToday() }
                             }
@@ -119,6 +121,7 @@ fun OrderListScreen(state: UiState, vm: OrdersViewModel) {
                     }
                 }
                 state.error?.let { item { Banner(it, isError = true) } }
+                state.plentyError?.let { item { Banner("Plentymarkets: $it", isError = true) } }
                 items(state.warnings) { Banner(it, isError = false) }
                 if (visible.isEmpty() && !state.loading) {
                     item {
@@ -136,6 +139,12 @@ fun OrderListScreen(state: UiState, vm: OrdersViewModel) {
                         order,
                         messageCount = msgs.size,
                         unanswered = msgs.count { !state.isAnswered(it) },
+                        plentyHint = when {
+                            state.addressFixFailed(order.orderId) -> "Adresskorrektur fehlgeschlagen"
+                            state.needsAddressCheck(order.orderId) -> "Plenty: Adresse prüfen"
+                            state.plenty.cancellations.containsKey(order.orderId) -> "Storno ausgeführt"
+                            else -> null
+                        },
                         onClick = { vm.openOrder(order.orderId) },
                     )
                 }
@@ -174,7 +183,7 @@ val OverdueOrange = Color(0xFFEF6C00)
 val TodayAmber = Color(0xFFF9A825)
 
 @Composable
-fun OrderCard(order: Order, messageCount: Int = 0, unanswered: Int = 0, onClick: () -> Unit) {
+fun OrderCard(order: Order, messageCount: Int = 0, unanswered: Int = 0, plentyHint: String? = null, onClick: () -> Unit) {
     val cancel = order.hasCancellationRequest
     Card(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
@@ -212,6 +221,10 @@ fun OrderCard(order: Order, messageCount: Int = 0, unanswered: Int = 0, onClick:
                 if (order.fulfillment?.fulfillmentServiceLevel != null && order.fulfillment.fulfillmentServiceLevel != "STANDARD") {
                     StatusChip(serviceLevelLabel(order.fulfillment.fulfillmentServiceLevel), MaterialTheme.colorScheme.tertiary)
                 }
+            }
+            plentyHint?.let {
+                StatusChip(it, if (it.contains("fehlgeschlagen")) CancelRed else MaterialTheme.colorScheme.tertiary,
+                    if (it.contains("fehlgeschlagen")) Color.White else MaterialTheme.colorScheme.onTertiary)
             }
             Text("Bestellt: ${formatDateTime(order.createdTime)}", style = MaterialTheme.typography.bodySmall)
             Text(

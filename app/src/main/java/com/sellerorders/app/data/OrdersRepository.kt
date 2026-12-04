@@ -6,13 +6,21 @@ import com.sellerorders.app.api.SpApiClient
 import com.sellerorders.app.mail.BuyerMessage
 import com.sellerorders.app.mail.MailClient
 import com.sellerorders.app.mail.SentReply
+import com.sellerorders.app.api.cancellationRequest
+import com.sellerorders.app.plenty.PlentyAddress
+import com.sellerorders.app.plenty.PlentyClient
+import com.sellerorders.app.plenty.PlentyOrder
 import kotlinx.coroutines.delay
 
 class OrdersRepository(
     private val settingsStore: SettingsStore,
     private val cache: OrderCache,
     private val messageCache: MessageCache,
+    private val plentyStore: PlentyStateStore,
 ) {
+    private var plentyClient: PlentyClient? = null
+    private var plentyClientConfig: Any? = null
+
     private var client: SpApiClient? = null
     private var clientSettings: AppSettings? = null
 
@@ -92,5 +100,187 @@ class OrdersRepository(
         val data = current.copy(replies = current.replies + reply)
         messageCache.write(data)
         return data
+    }
+
+    // ---------------- Plentymarkets ----------------
+
+    fun plentyState(): PlentyState = plentyStore.read()
+
+    fun plentyEnabled(): Boolean {
+        val s = settingsStore.load()
+        return s.demoMode || s.plenty.isComplete
+    }
+
+    private fun plenty(settings: AppSettings): PlentyClient {
+        val existing = plentyClient
+        if (existing != null && plentyClientConfig == settings.plenty) return existing
+        return PlentyClient(settings.plenty).also { plentyClient = it; plentyClientConfig = settings.plenty }
+    }
+
+    private fun demoPlentyOrders(state: PlentyState): Map<String, PlentyOrder> =
+        DemoData.plentyOrders().associateBy { it.externalOrderId!! }.mapValues { (k, v) -> state.orders[k] ?: v }
+
+    /** Lädt alle Plenty-Aufträge im Prüfstatus (Standard 2) und ordnet sie den Amazon-Bestellungen zu. */
+    suspend fun refreshPlenty(): PlentyState {
+        val settings = settingsStore.load()
+        val state = plentyStore.read()
+        val checkStatus = settings.plenty.addressCheckStatus
+        val inCheck: List<PlentyOrder> = when {
+            settings.demoMode -> demoPlentyOrders(state).values.filter { it.hasStatus(checkStatus) }
+            settings.plenty.isComplete -> plenty(settings).ordersWithStatus(checkStatus)
+            else -> return state
+        }
+        val byAmazon = inCheck.mapNotNull { o -> o.externalOrderId?.let { it to o } }.toMap()
+        // Bekannte Aufträge, die nicht mehr im Prüfstatus sind, behalten ihren zuletzt bekannten Stand.
+        val merged = state.orders.toMutableMap()
+        if (settings.demoMode) merged.putAll(demoPlentyOrders(state))
+        merged.putAll(byAmazon)
+        state.orders.keys.filter { it !in byAmazon && merged[it]?.hasStatus(checkStatus) == true && !settings.demoMode }
+            .forEach { key -> merged[key] = merged[key]!!.copy(statusId = null) } // Status unbekannt -> neu abfragen
+        val newState = state.copy(
+            fetchedAtEpochMs = System.currentTimeMillis(),
+            orders = merged,
+            inCheckStatus = byAmazon.keys,
+            error = null,
+        )
+        plentyStore.write(newState)
+        return newState
+    }
+
+    /** Fragt den Plenty-Auftrag zu einer Amazon-Bestellung ab. */
+    suspend fun lookupPlenty(amazonOrderId: String): PlentyState {
+        val settings = settingsStore.load()
+        val state = plentyStore.read()
+        val order = when {
+            settings.demoMode -> demoPlentyOrders(state)[amazonOrderId]
+            settings.plenty.isComplete -> plenty(settings).findByExternalOrderId(amazonOrderId)
+            else -> null
+        }
+        val inCheck = if (order?.hasStatus(settings.plenty.addressCheckStatus) == true)
+            state.inCheckStatus + amazonOrderId else state.inCheckStatus - amazonOrderId
+        val newState = state.copy(
+            orders = if (order != null) state.orders + (amazonOrderId to order) else state.orders - amazonOrderId,
+            inCheckStatus = inCheck,
+        )
+        plentyStore.write(newState)
+        return newState
+    }
+
+    /** Übernimmt die korrigierte Lieferadresse in Plenty und setzt den Auftrag auf den Freigabe-Status (Standard 5). */
+    suspend fun acceptAddressFix(amazonOrderId: String, plentyOrder: PlentyOrder, address: PlentyAddress): PlentyState {
+        val settings = settingsStore.load()
+        val addressId = plentyOrder.deliveryAddressId
+            ?: throw IllegalStateException("Der Plenty-Auftrag hat keine Lieferadresse.")
+        val release = settings.plenty.releaseStatus
+        if (settings.demoMode) {
+            delay(500)
+        } else {
+            val client = plenty(settings)
+            client.updateDeliveryAddress(plentyOrder.id, addressId, address)
+            client.setStatus(plentyOrder.id, release)
+        }
+        val state = plentyStore.read()
+        val previous = state.addressFixes[amazonOrderId]
+        val updatedOrder = plentyOrder.copy(
+            statusId = release,
+            addresses = plentyOrder.addresses.map { if (it.id == addressId) address.copy(id = addressId) else it },
+        )
+        val newState = state.copy(
+            orders = state.orders + (amazonOrderId to updatedOrder),
+            inCheckStatus = state.inCheckStatus - amazonOrderId,
+            addressFixes = state.addressFixes + (amazonOrderId to AddressFixRecord(
+                amazonOrderId, plentyOrder.id, System.currentTimeMillis(), (previous?.attempt ?: 0) + 1,
+            )),
+        )
+        plentyStore.write(newState)
+        return newState
+    }
+
+    /**
+     * Nimmt die vom Käufer angefragte Stornierung an:
+     * 1. Plenty-Auftrag suchen, 2. Stornierung bei Amazon per Feed bestätigen (Grund „BuyerCanceled“),
+     * 3. Plenty-Auftrag auf den Storno-Status (Standard 8) setzen.
+     */
+    suspend fun acceptCancellation(order: Order): PlentyState {
+        val settings = settingsStore.load()
+        val buyerRequested = order.orderItems.any { it.cancellationRequest?.requester.equals("BUYER", true) } ||
+            order.orderItems.any { it.cancellationRequest != null && it.cancellationRequest?.requester == null }
+        require(buyerRequested) { "Für diese Bestellung liegt keine Stornierungsanfrage des Käufers vor." }
+
+        var record = CancelRecord(order.orderId, System.currentTimeMillis())
+        var plentyOrder: PlentyOrder? = null
+
+        if (settings.demoMode) {
+            delay(700)
+            val demo = demoPlentyOrders(plentyStore.read())[order.orderId]
+            plentyOrder = demo
+            record = record.copy(plentyOrderId = demo?.id, plentyStatusSet = demo != null,
+                plentyError = if (demo == null) "Demo: kein Plenty-Auftrag" else null,
+                amazonFeedId = "DEMO-FEED", amazonFeedStatus = "IN_QUEUE")
+        } else {
+            // 1. Plenty-Auftrag suchen
+            if (settings.plenty.isComplete) {
+                plentyOrder = runCatching { plenty(settings).findByExternalOrderId(order.orderId) }
+                    .onFailure { record = record.copy(plentyError = it.message) }.getOrNull()
+                if (plentyOrder == null && record.plentyError == null) {
+                    record = record.copy(plentyError = "Auftrag in Plentymarkets nicht gefunden (noch nicht importiert?).")
+                }
+            } else {
+                record = record.copy(plentyError = "Plentymarkets ist nicht eingerichtet.")
+            }
+            // 2. Amazon
+            if (settings.sellerId.isBlank()) {
+                record = record.copy(amazonError = "Händler-ID (Seller ID) fehlt in den Einstellungen.")
+            } else {
+                runCatching { clientFor(settings).submitBuyerCancellation(settings.sellerId, order) }
+                    .onSuccess { record = record.copy(amazonFeedId = it, amazonFeedStatus = "IN_QUEUE") }
+                    .onFailure { record = record.copy(amazonError = it.message) }
+            }
+            // 3. Plenty-Status setzen
+            val po = plentyOrder
+            if (po != null) {
+                runCatching { plenty(settings).setStatus(po.id, settings.plenty.cancelStatus) }
+                    .onSuccess { record = record.copy(plentyOrderId = po.id, plentyStatusSet = true) }
+                    .onFailure { record = record.copy(plentyOrderId = po.id, plentyError = it.message) }
+            }
+        }
+
+        val state = plentyStore.read()
+        val finalPlenty = plentyOrder
+        val newState = state.copy(
+            cancellations = state.cancellations + (order.orderId to record),
+            orders = if (finalPlenty != null && record.plentyStatusSet)
+                state.orders + (order.orderId to finalPlenty.copy(statusId = settings.plenty.cancelStatus)) else state.orders,
+            inCheckStatus = if (record.plentyStatusSet) state.inCheckStatus - order.orderId else state.inCheckStatus,
+        )
+        plentyStore.write(newState)
+        return newState
+    }
+
+    /** Fragt den Verarbeitungsstand des Amazon-Storno-Feeds ab. */
+    suspend fun refreshCancelFeed(amazonOrderId: String): PlentyState {
+        val settings = settingsStore.load()
+        val state = plentyStore.read()
+        val record = state.cancellations[amazonOrderId] ?: return state
+        val feedId = record.amazonFeedId ?: return state
+        var updated = record
+        if (settings.demoMode) {
+            updated = record.copy(amazonFeedStatus = "DONE")
+        } else {
+            val status = clientFor(settings).getFeedStatus(feedId)
+            updated = record.copy(amazonFeedStatus = status.processingStatus)
+            if (status.processingStatus == "DONE" && status.resultFeedDocumentId != null) {
+                val report = runCatching { clientFor(settings).getFeedResult(status.resultFeedDocumentId) }.getOrNull()
+                val errors = report?.let { Regex("""<MessagesWithError>(\d+)</MessagesWithError>""").find(it)?.groupValues?.get(1)?.toIntOrNull() }
+                if (errors != null && errors > 0) {
+                    val desc = Regex("""<ResultDescription>(.*?)</ResultDescription>""", RegexOption.DOT_MATCHES_ALL)
+                        .find(report)?.groupValues?.get(1)?.trim()
+                    updated = updated.copy(amazonError = "Amazon meldet einen Fehler: ${desc ?: "siehe Seller Central"}")
+                }
+            }
+        }
+        val newState = state.copy(cancellations = state.cancellations + (amazonOrderId to updated))
+        plentyStore.write(newState)
+        return newState
     }
 }

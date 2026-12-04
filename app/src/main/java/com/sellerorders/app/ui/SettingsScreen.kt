@@ -21,6 +21,8 @@ import com.sellerorders.app.api.SpApiConfig
 import com.sellerorders.app.data.AppSettings
 import com.sellerorders.app.mail.MailConfig
 import com.sellerorders.app.mail.MailProvider
+import com.sellerorders.app.plenty.PlentyConfig
+import com.sellerorders.app.plenty.formatStatus
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,6 +62,14 @@ fun SettingsScreen(
     var mailFolder by remember { mutableStateOf(m0.folder) }
     var providerMenu by remember { mutableStateOf(false) }
     var showServer by remember { mutableStateOf(false) }
+    var sellerId by remember { mutableStateOf(start.sellerId) }
+    val p0 = start.plenty
+    var plentyUrl by remember { mutableStateOf(p0.baseUrl) }
+    var plentyUser by remember { mutableStateOf(p0.username) }
+    var plentyPassword by remember { mutableStateOf(p0.password) }
+    var cancelStatus by remember { mutableStateOf(formatStatus(p0.cancelStatus)) }
+    var checkStatus by remember { mutableStateOf(formatStatus(p0.addressCheckStatus)) }
+    var releaseStatus by remember { mutableStateOf(formatStatus(p0.releaseStatus)) }
 
     val config = SpApiConfig(
         clientId, clientSecret, refreshToken, region,
@@ -77,6 +87,14 @@ fun SettingsScreen(
         fromAddress = mailFrom.trim(),
         folder = mailFolder.trim().ifBlank { "INBOX" },
         daysBack = config.daysBack,
+    )
+    val plentyConfig = PlentyConfig(
+        baseUrl = plentyUrl.trim(),
+        username = plentyUser.trim(),
+        password = plentyPassword,
+        cancelStatus = cancelStatus.replace(',', '.').toDoubleOrNull() ?: 8.0,
+        addressCheckStatus = checkStatus.replace(',', '.').toDoubleOrNull() ?: 2.0,
+        releaseStatus = releaseStatus.replace(',', '.').toDoubleOrNull() ?: 5.0,
     )
     val canSave = demo || config.isComplete
 
@@ -115,6 +133,10 @@ fun SettingsScreen(
                 singleLine = true, visualTransformation = transformation,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
             ToggleRow("Geheime Werte anzeigen", showSecrets) { showSecrets = it }
+            OutlinedTextField(sellerId, { sellerId = it.trim() }, label = { Text("Händler-ID / Seller ID (für Stornierungen)") },
+                singleLine = true, modifier = Modifier.fillMaxWidth())
+            Text("Steht im Seller Central unter Einstellungen → Kontoinformationen → Ihre Händlerkennung (Händler-Token).",
+                style = MaterialTheme.typography.bodySmall)
 
             Text("Region", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Region.entries.forEach { r ->
@@ -215,8 +237,30 @@ fun SettingsScreen(
                 }
             }
 
+            Text("Plentymarkets", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                "Für Stornierungen (Status ${formatStatus(plentyConfig.cancelStatus)}) und die DHL-Adresskorrektur. " +
+                    "Am besten einen eigenen Benutzer mit REST-API-Rechten anlegen.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            OutlinedTextField(plentyUrl, { plentyUrl = it.trim() }, label = { Text("System-URL (z. B. https://p12345.my.plentysystems.com)") },
+                singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(plentyUser, { plentyUser = it }, label = { Text("Benutzername") },
+                singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(plentyPassword, { plentyPassword = it }, label = { Text("Passwort") },
+                singleLine = true, visualTransformation = transformation,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(checkStatus, { checkStatus = it }, label = { Text("Adresse prüfen bei") },
+                    singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                OutlinedTextField(releaseStatus, { releaseStatus = it }, label = { Text("Danach Status") },
+                    singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                OutlinedTextField(cancelStatus, { cancelStatus = it }, label = { Text("Storno-Status") },
+                    singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+            }
+
             Button(
-                onClick = { onSave(AppSettings(config, demo, mailConfig)) },
+                onClick = { onSave(AppSettings(config, demo, mailConfig, plentyConfig, sellerId.trim())) },
                 enabled = canSave,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Speichern & laden") }

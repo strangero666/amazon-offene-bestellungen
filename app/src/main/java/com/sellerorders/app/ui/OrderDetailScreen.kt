@@ -24,7 +24,7 @@ import com.sellerorders.app.api.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun OrderDetailScreen(state: UiState, orderId: String, onBack: () -> Unit, onOpenMessage: (String) -> Unit = {}) {
+fun OrderDetailScreen(state: UiState, orderId: String, vm: OrdersViewModel, onBack: () -> Unit, onOpenMessage: (String) -> Unit = {}) {
     val order = state.details[orderId] ?: state.orders.firstOrNull { it.orderId == orderId }
     val context = LocalContext.current
     Scaffold(
@@ -65,6 +65,8 @@ fun OrderDetailScreen(state: UiState, orderId: String, onBack: () -> Unit, onOpe
                         }
                     }
                 }
+
+                PlentySection(state, order, vm)
 
                 val messages = state.messagesFor(order.orderId)
                 if (messages.isNotEmpty()) {

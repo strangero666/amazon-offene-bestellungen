@@ -2,6 +2,11 @@ package com.sellerorders.app.data
 
 import com.sellerorders.app.api.*
 import com.sellerorders.app.mail.BuyerMessage
+import com.sellerorders.app.plenty.PlentyAddress
+import com.sellerorders.app.plenty.PlentyAddressRelation
+import com.sellerorders.app.plenty.PlentyOrder
+import com.sellerorders.app.plenty.PlentyOrderProperty
+import kotlinx.serialization.json.JsonPrimitive
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
@@ -101,4 +106,21 @@ object DemoData {
             orderId = "302-1234567-7654321",
         ),
     )
+
+    fun plentyOrders(): List<PlentyOrder> {
+        fun order(id: Int, amazonId: String, status: Double, address: PlentyAddress) = PlentyOrder(
+            id = id, statusId = status, referrerId = 4.01,
+            addressRelations = listOf(PlentyAddressRelation(1, address.id!!), PlentyAddressRelation(2, address.id)),
+            addresses = listOf(address),
+            properties = listOf(PlentyOrderProperty(7, JsonPrimitive(amazonId))),
+        )
+        return listOf(
+            order(1001, "302-1234567-7654321", 2.0, PlentyAddress(id = 501, name2 = "Erika", name3 = "Mustermann",
+                address1 = "Musterstraße 12", address2 = "", postalCode = "10115", town = "Berlin", countryId = 1)),
+            order(1002, "028-7777777-1111111", 5.0, PlentyAddress(id = 502, name1 = "Beispiel GmbH", name2 = "Max",
+                name3 = "Beispiel", address1 = "Hauptstraße", address2 = "5", postalCode = "80331", town = "München", countryId = 1)),
+            order(1003, "305-5555555-2222222", 2.0, PlentyAddress(id = 503, name2 = "Anna", name3 = "Schmidt",
+                address1 = "Packstation 123", address3 = "Postnummer 87654321", postalCode = "50667", town = "Köln", countryId = 1)),
+        )
+    }
 }
