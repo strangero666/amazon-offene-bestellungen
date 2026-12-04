@@ -1,6 +1,7 @@
 package com.sellerorders.app.data
 
 import com.sellerorders.app.api.*
+import com.sellerorders.app.mail.BuyerMessage
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
@@ -77,4 +78,27 @@ object DemoData {
             ),
         )
     }
+
+    fun messages(now: Instant = Instant.now()): List<BuyerMessage> = listOf(
+        BuyerMessage(
+            messageId = "<demo-1@marketplace.amazon.de>",
+            replyTo = "demo1@marketplace.amazon.de",
+            buyerName = "Max Beispiel",
+            subject = "Frage zur Bestellung 028-7777777-1111111",
+            receivedEpochMs = now.minus(2, ChronoUnit.HOURS).toEpochMilli(),
+            text = "Hallo, ich habe den Lautsprecher woanders günstiger gefunden und möchte bitte stornieren. Danke!",
+            fullText = "Hallo, ich habe den Lautsprecher woanders günstiger gefunden und möchte bitte stornieren. Danke!",
+            orderId = "028-7777777-1111111",
+        ),
+        BuyerMessage(
+            messageId = "<demo-2@marketplace.amazon.de>",
+            replyTo = "demo2@marketplace.amazon.de",
+            buyerName = "Erika Mustermann",
+            subject = "Lieferung an Packstation? (Bestellung: 302-1234567-7654321)",
+            receivedEpochMs = now.minus(20, ChronoUnit.HOURS).toEpochMilli(),
+            text = "Guten Tag, kann die Lieferung auch an meine Packstation gehen? Viele Grüße",
+            fullText = "Guten Tag, kann die Lieferung auch an meine Packstation gehen? Viele Grüße",
+            orderId = "302-1234567-7654321",
+        ),
+    )
 }

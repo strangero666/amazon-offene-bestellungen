@@ -8,6 +8,7 @@ Zeigt alle offenen Amazon-Bestellungen (nicht versandt, teilweise versandt, opti
 - Käufername und Lieferadresse (wenn deine App die Rolle dafür hat, siehe unten)
 - **Stornierungsanfragen des Käufers**: rot markiert, mit Grund, immer ganz oben, eigener Filter „Stornoanfragen“
 - Suche, Filter (Alle / Stornoanfragen / Überfällig / Heute fällig), Nummer/Adresse kopieren, Bestellung direkt im Seller Central öffnen
+- **Käufernachrichten** lesen und beantworten (über dein E-Mail-Postfach, siehe Abschnitt 3), mit Zuordnung zur Bestellung
 - Demo-Modus mit Beispieldaten, um die App ohne Zugangsdaten anzuschauen
 
 Die App nutzt die neue **Orders API v2026-01-01** der Selling Partner API (SP-API). Die alte Version (v0) stellt Amazon bis 27.03.2027 ab.
@@ -54,7 +55,23 @@ Handy-App → **Einstellungen** (Zahnrad):
 
 Die Werte werden verschlüsselt nur auf dem Handy gespeichert (Android Keystore) und nur an Amazon gesendet. Bitte nicht per Chat, Mail o. Ä. weitergeben.
 
-## 3. Gut zu wissen
+## 3. Käufernachrichten einrichten
+
+Amazon bietet keine Schnittstelle, um Käufernachrichten per App zu lesen. Amazon schickt aber jede Käufernachricht als E-Mail an die Adresse, die im Seller Central für Nachrichten hinterlegt ist. Die App liest diese E-Mails (IMAP) und sendet Antworten per E-Mail (SMTP) an die anonyme Amazon-Adresse des Käufers (…@marketplace.amazon.de). Amazon stellt die Antwort dann im Nachrichtenverlauf zu.
+
+1. **Seller Central → Einstellungen → Benachrichtigungen**: prüfen, an welche Adresse Käufernachrichten gehen.
+2. **Genehmigte Absender**: Die Adresse, von der die App antwortet, muss im Seller Central als genehmigter Absender eingetragen sein (Einstellungen → Benachrichtigungen → Nachrichten / „Genehmigte Absender“ bzw. „Zulässige E-Mail-Adressen“). Sonst verwirft Amazon die Antwort.
+3. **Passwort fürs Postfach**:
+   - Gmail: App-Passwort anlegen (Google-Konto → Sicherheit → Bestätigung in zwei Schritten muss an sein → App-Passwörter). Das normale Gmail-Passwort funktioniert nicht.
+   - GMX / WEB.DE: im Web-Postfach unter Einstellungen → POP3/IMAP-Abruf den Zugriff erlauben.
+   - T-Online: eigenes E-Mail-Passwort aus dem Kundencenter.
+   - Outlook/Hotmail funktioniert nicht, weil Microsoft dort nur noch eine spezielle Anmeldung (OAuth) erlaubt.
+4. In der App unter **Einstellungen → Käufernachrichten** Anbieter wählen, E-Mail-Adresse und Passwort eintragen, speichern.
+5. Oben in der Liste über das ✉-Symbol öffnest du alle Nachrichten. Bestellungen mit Nachricht tragen ein ✉-Kennzeichen, in der Detailansicht siehst du die Nachrichten und kannst antworten.
+
+Hinweise: Antworten nur auf Nachrichten, die der Käufer geschickt hat. Keine Links, Werbung oder eigene Kontaktdaten senden (Amazon-Richtlinien). Als „beantwortet“ markiert die App nur Antworten, die aus der App gesendet wurden.
+
+## 4. Gut zu wissen
 
 - **Abrufgrenze:** Amazon erlaubt für die Bestellsuche nur wenige Abrufe (kurz hintereinander ca. 20, danach etwa einer alle 3 Minuten). Die App merkt sich den letzten Stand und lädt beim Öffnen nur neu, wenn er älter als 5 Minuten ist. Neu laden: nach unten ziehen oder ↻ tippen.
 - **Zeitraum:** Standardmäßig werden Bestellungen der letzten 30 Tage durchsucht (einstellbar bis 90).

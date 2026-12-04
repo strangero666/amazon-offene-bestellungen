@@ -19,6 +19,8 @@ import com.sellerorders.app.api.Marketplace
 import com.sellerorders.app.api.Region
 import com.sellerorders.app.api.SpApiConfig
 import com.sellerorders.app.data.AppSettings
+import com.sellerorders.app.mail.MailConfig
+import com.sellerorders.app.mail.MailProvider
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -42,11 +44,39 @@ fun SettingsScreen(
     var requestPii by remember { mutableStateOf(start.api.requestPii) }
     var demo by remember { mutableStateOf(start.demoMode) }
     var showSecrets by remember { mutableStateOf(false) }
+    val m0 = start.mail
+    var mailEnabled by remember { mutableStateOf(m0.enabled) }
+    var provider by remember {
+        mutableStateOf(MailProvider.entries.firstOrNull { it.imapHost.isNotEmpty() && it.imapHost == m0.imapHost }
+            ?: if (m0.imapHost.isBlank()) MailProvider.GMAIL else MailProvider.OTHER)
+    }
+    var imapHost by remember { mutableStateOf(m0.imapHost.ifBlank { provider.imapHost }) }
+    var imapPort by remember { mutableStateOf(m0.imapPort.toString()) }
+    var smtpHost by remember { mutableStateOf(m0.smtpHost.ifBlank { provider.smtpHost }) }
+    var smtpPort by remember { mutableStateOf(m0.smtpPort.toString()) }
+    var mailUser by remember { mutableStateOf(m0.username) }
+    var mailPassword by remember { mutableStateOf(m0.password) }
+    var mailFrom by remember { mutableStateOf(m0.fromAddress) }
+    var mailFolder by remember { mutableStateOf(m0.folder) }
+    var providerMenu by remember { mutableStateOf(false) }
+    var showServer by remember { mutableStateOf(false) }
 
     val config = SpApiConfig(
         clientId, clientSecret, refreshToken, region,
         Marketplace.distinctById().filter { it.id in marketplaces }.map { it.id },
         daysBack.toIntOrNull()?.coerceIn(1, 90) ?: 30, onlyMfn, includePending, requestPii,
+    )
+    val mailConfig = MailConfig(
+        enabled = mailEnabled,
+        imapHost = imapHost.trim(),
+        imapPort = imapPort.toIntOrNull() ?: 993,
+        smtpHost = smtpHost.trim(),
+        smtpPort = smtpPort.toIntOrNull() ?: 465,
+        username = mailUser.trim(),
+        password = mailPassword,
+        fromAddress = mailFrom.trim(),
+        folder = mailFolder.trim().ifBlank { "INBOX" },
+        daysBack = config.daysBack,
     )
     val canSave = demo || config.isComplete
 
@@ -119,8 +149,74 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodySmall,
             )
 
+            Text("Käufernachrichten (E-Mail)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                "Amazon schickt Käufernachrichten als E-Mail an deine im Seller Central hinterlegte Adresse. " +
+                    "Die App liest sie aus diesem Postfach und sendet Antworten darüber.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            ToggleRow("Käufernachrichten aus E-Mail-Postfach laden", mailEnabled) { mailEnabled = it }
+            if (mailEnabled) {
+                ExposedDropdownMenuBox(expanded = providerMenu, onExpandedChange = { providerMenu = it }) {
+                    OutlinedTextField(
+                        value = provider.label, onValueChange = {}, readOnly = true,
+                        label = { Text("Anbieter") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = providerMenu) },
+                        modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                    )
+                    ExposedDropdownMenu(expanded = providerMenu, onDismissRequest = { providerMenu = false }) {
+                        MailProvider.entries.forEach { p ->
+                            DropdownMenuItem(text = { Text(p.label) }, onClick = {
+                                provider = p
+                                providerMenu = false
+                                if (p != MailProvider.OTHER) {
+                                    imapHost = p.imapHost; imapPort = "993"
+                                    smtpHost = p.smtpHost; smtpPort = p.smtpPort.toString()
+                                }
+                            })
+                        }
+                    }
+                }
+                if (provider.hint.isNotBlank()) Text(provider.hint, style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(mailUser, { mailUser = it }, label = { Text("E-Mail-Adresse / Benutzername") },
+                    singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(mailPassword, { mailPassword = it },
+                    label = { Text(if (provider == MailProvider.GMAIL) "App-Passwort (16 Zeichen)" else "Passwort") },
+                    singleLine = true, visualTransformation = transformation,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(mailFrom, { mailFrom = it },
+                    label = { Text("Absenderadresse für Antworten (leer = wie oben)") },
+                    singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    modifier = Modifier.fillMaxWidth())
+                Text(
+                    "Wichtig: Diese Adresse muss im Seller Central unter Einstellungen → Benachrichtigungen → " +
+                        "Nachrichten → Genehmigte Absender eingetragen sein, sonst verwirft Amazon die Antwort.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (provider != MailProvider.OTHER) ToggleRow("Server-Einstellungen anzeigen", showServer) { showServer = it }
+                if (provider == MailProvider.OTHER || showServer) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(imapHost, { imapHost = it }, label = { Text("IMAP-Server") },
+                            singleLine = true, modifier = Modifier.weight(2f))
+                        OutlinedTextField(imapPort, { imapPort = it.filter(Char::isDigit).take(5) }, label = { Text("Port") },
+                            singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(smtpHost, { smtpHost = it }, label = { Text("SMTP-Server") },
+                            singleLine = true, modifier = Modifier.weight(2f))
+                        OutlinedTextField(smtpPort, { smtpPort = it.filter(Char::isDigit).take(5) }, label = { Text("Port (465/587)") },
+                            singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f))
+                    }
+                    OutlinedTextField(mailFolder, { mailFolder = it }, label = { Text("Ordner (Standard: INBOX)") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+            }
+
             Button(
-                onClick = { onSave(AppSettings(config, demo)) },
+                onClick = { onSave(AppSettings(config, demo, mailConfig)) },
                 enabled = canSave,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Speichern & laden") }
