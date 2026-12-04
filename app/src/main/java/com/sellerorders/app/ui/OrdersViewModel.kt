@@ -7,6 +7,9 @@ import com.sellerorders.app.api.Order
 import com.sellerorders.app.api.SpApiException
 import com.sellerorders.app.api.sortedByUrgency
 import com.sellerorders.app.data.AppSettings
+import com.sellerorders.app.data.MessageCache
+import com.sellerorders.app.mail.BuyerMessage
+import com.sellerorders.app.mail.SentReply
 import com.sellerorders.app.data.OrderCache
 import com.sellerorders.app.data.OrdersRepository
 import com.sellerorders.app.data.SettingsStore
@@ -19,6 +22,8 @@ sealed interface Screen {
     data object List : Screen
     data class Detail(val orderId: String) : Screen
     data object Settings : Screen
+    data object Messages : Screen
+    data class Message(val messageId: String, val from: Screen = Messages) : Screen
 }
 
 data class UiState(
@@ -35,12 +40,26 @@ data class UiState(
     /** Vollständig geladene Bestellungen (getOrder), nach ID. */
     val details: Map<String, Order> = emptyMap(),
     val search: String = "",
+    val messagesEnabled: Boolean = false,
+    val messages: List<BuyerMessage> = emptyList(),
+    val replies: List<SentReply> = emptyList(),
+    val messagesLoading: Boolean = false,
+    val messagesError: String? = null,
+    val sending: Boolean = false,
+    val sendError: String? = null,
+    /** Erhöht sich nach jedem erfolgreichen Senden (zum Leeren des Eingabefelds). */
+    val sentCounter: Int = 0,
 ) {
+    fun messagesFor(orderId: String) = messages.filter { it.orderId == orderId }
+    fun repliesFor(messageId: String) = replies.filter { it.inReplyTo == messageId }
+    fun isAnswered(m: BuyerMessage) = replies.any { it.inReplyTo == m.messageId }
+    val unansweredCount: Int get() = messages.count { !isAnswered(it) }
+
     val isConfigured: Boolean get() = settings?.demoMode == true || settings?.api?.isComplete == true
 }
 
 class OrdersViewModel(app: Application) : AndroidViewModel(app) {
-    private val repo = OrdersRepository(SettingsStore(app), OrderCache(app))
+    private val repo = OrdersRepository(SettingsStore(app), OrderCache(app), MessageCache(app))
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state
 
@@ -54,13 +73,60 @@ class OrdersViewModel(app: Application) : AndroidViewModel(app) {
             fetchedAtEpochMs = cached?.fetchedAtEpochMs,
             piiIncluded = cached?.piiIncluded ?: true,
             warnings = cached?.warnings ?: emptyList(),
+            messagesEnabled = repo.messagesEnabled(),
+            messages = repo.cachedMessages().messages,
+            replies = repo.cachedMessages().replies,
         )
         // Beim Start automatisch laden, wenn der letzte Abruf älter als 5 Minuten ist.
         val stale = cached == null || System.currentTimeMillis() - cached.fetchedAtEpochMs > 5 * 60_000
         if (_state.value.isConfigured && stale) refresh()
+        else refreshMessages()
+    }
+
+    fun refreshMessages() {
+        if (!_state.value.messagesEnabled || _state.value.messagesLoading) return
+        _state.update { it.copy(messagesLoading = true, messagesError = null) }
+        viewModelScope.launch {
+            try {
+                val data = repo.refreshMessages()
+                _state.update { it.copy(messagesLoading = false, messages = data.messages, replies = data.replies) }
+            } catch (e: Exception) {
+                _state.update { it.copy(messagesLoading = false, messagesError = e.message ?: e.javaClass.simpleName) }
+            }
+        }
+    }
+
+    fun sendReply(message: BuyerMessage, text: String) {
+        if (text.isBlank() || _state.value.sending) return
+        _state.update { it.copy(sending = true, sendError = null) }
+        viewModelScope.launch {
+            try {
+                val data = repo.sendReply(message, text.trim())
+                _state.update { it.copy(sending = false, replies = data.replies, sentCounter = it.sentCounter + 1) }
+            } catch (e: Exception) {
+                _state.update { it.copy(sending = false, sendError = e.message ?: e.javaClass.simpleName) }
+            }
+        }
+    }
+
+    fun openMessages() {
+        _state.update { it.copy(screen = Screen.Messages) }
+        refreshMessages()
+    }
+
+    fun openMessage(messageId: String, from: Screen) =
+        _state.update { it.copy(screen = Screen.Message(messageId, from), sendError = null) }
+
+    fun back() = _state.update {
+        val target = when (val sc = it.screen) {
+            is Screen.Message -> sc.from
+            else -> Screen.List
+        }
+        it.copy(screen = target)
     }
 
     fun refresh() {
+        refreshMessages()
         if (_state.value.loading) return
         _state.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
@@ -108,21 +174,30 @@ class OrdersViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openSettings() = _state.update { it.copy(screen = Screen.Settings) }
 
-    fun back() = _state.update { it.copy(screen = Screen.List) }
 
     fun setSearch(text: String) = _state.update { it.copy(search = text) }
 
     fun saveSettings(settings: AppSettings) {
-        val changed = settings != _state.value.settings
+        val old = _state.value.settings
+        val changed = old?.api != settings.api || old?.demoMode != settings.demoMode
+        val mailChanged = old?.mail != settings.mail || old?.demoMode != settings.demoMode
         repo.saveSettings(settings)
+        _state.update {
+            it.copy(
+                messagesEnabled = repo.messagesEnabled(),
+                messages = if (mailChanged) emptyList() else it.messages,
+                messagesError = null,
+            )
+        }
         _state.update {
             if (changed) {
                 it.copy(settings = settings, screen = Screen.List, orders = emptyList(), fetchedAtEpochMs = null,
                     warnings = emptyList(), error = null, details = emptyMap())
             } else {
-                it.copy(screen = Screen.List)
+                it.copy(settings = settings, screen = Screen.List)
             }
         }
         if (changed && _state.value.isConfigured) refresh()
+        else if (mailChanged) refreshMessages()
     }
 }

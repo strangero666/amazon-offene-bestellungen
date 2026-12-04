@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
@@ -24,7 +25,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private enum class Filter(val label: String) { ALL("Alle"), CANCEL("Stornoanfragen"), OVERDUE("Überfällig"), TODAY("Heute fällig") }
+private enum class Filter(val label: String) { ALL("Alle"), CANCEL("Stornoanfragen"), MESSAGES("Mit Nachricht"), OVERDUE("Überfällig"), TODAY("Heute fällig") }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -35,6 +36,7 @@ fun OrderListScreen(state: UiState, vm: OrdersViewModel) {
         when (filter) {
             Filter.ALL -> true
             Filter.CANCEL -> o.hasCancellationRequest
+            Filter.MESSAGES -> state.messagesFor(o.orderId).isNotEmpty()
             Filter.OVERDUE -> o.isOverdue()
             Filter.TODAY -> o.isDueToday()
         }
@@ -50,6 +52,13 @@ fun OrderListScreen(state: UiState, vm: OrdersViewModel) {
             TopAppBar(
                 title = { Text("Offene Bestellungen (${state.orders.size})") },
                 actions = {
+                    IconButton(onClick = vm::openMessages) {
+                        BadgedBox(badge = {
+                            if (state.unansweredCount > 0) Badge { Text("${state.unansweredCount}") }
+                        }) {
+                            Icon(Icons.Default.Email, contentDescription = "Käufernachrichten")
+                        }
+                    }
                     IconButton(onClick = vm::refresh, enabled = !state.loading) {
                         Icon(Icons.Default.Refresh, contentDescription = "Aktualisieren")
                     }
@@ -88,6 +97,7 @@ fun OrderListScreen(state: UiState, vm: OrdersViewModel) {
                             val count = when (f) {
                                 Filter.ALL -> state.orders.size
                                 Filter.CANCEL -> state.orders.count { it.hasCancellationRequest }
+                                Filter.MESSAGES -> state.orders.count { state.messagesFor(it.orderId).isNotEmpty() }
                                 Filter.OVERDUE -> state.orders.count { it.isOverdue() }
                                 Filter.TODAY -> state.orders.count { it.isDueToday() }
                             }
@@ -121,7 +131,13 @@ fun OrderListScreen(state: UiState, vm: OrdersViewModel) {
                     }
                 }
                 items(visible, key = { it.orderId }) { order ->
-                    OrderCard(order, onClick = { vm.openOrder(order.orderId) })
+                    val msgs = state.messagesFor(order.orderId)
+                    OrderCard(
+                        order,
+                        messageCount = msgs.size,
+                        unanswered = msgs.count { !state.isAnswered(it) },
+                        onClick = { vm.openOrder(order.orderId) },
+                    )
                 }
             }
         }
@@ -158,7 +174,7 @@ val OverdueOrange = Color(0xFFEF6C00)
 val TodayAmber = Color(0xFFF9A825)
 
 @Composable
-fun OrderCard(order: Order, onClick: () -> Unit) {
+fun OrderCard(order: Order, messageCount: Int = 0, unanswered: Int = 0, onClick: () -> Unit) {
     val cancel = order.hasCancellationRequest
     Card(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
@@ -186,6 +202,12 @@ fun OrderCard(order: Order, onClick: () -> Unit) {
                 when {
                     order.isOverdue() -> StatusChip("Versand überfällig", OverdueOrange)
                     order.isDueToday() -> StatusChip("Heute versenden", TodayAmber, Color.Black)
+                }
+                if (messageCount > 0) {
+                    StatusChip(
+                        "✉ $messageCount" + if (unanswered > 0) " offen" else "",
+                        if (unanswered > 0) OverdueOrange else MaterialTheme.colorScheme.tertiary,
+                    )
                 }
                 if (order.fulfillment?.fulfillmentServiceLevel != null && order.fulfillment.fulfillmentServiceLevel != "STANDARD") {
                     StatusChip(serviceLevelLabel(order.fulfillment.fulfillmentServiceLevel), MaterialTheme.colorScheme.tertiary)

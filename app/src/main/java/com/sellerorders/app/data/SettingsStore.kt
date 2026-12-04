@@ -7,10 +7,12 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.sellerorders.app.api.Region
 import com.sellerorders.app.api.SpApiConfig
+import com.sellerorders.app.mail.MailConfig
 
 data class AppSettings(
     val api: SpApiConfig,
     val demoMode: Boolean,
+    val mail: MailConfig = MailConfig(),
 )
 
 /**
@@ -34,6 +36,18 @@ class SettingsStore(context: Context) {
             requestPii = prefs.getBoolean(KEY_REQUEST_PII, true),
         ),
         demoMode = prefs.getBoolean(KEY_DEMO, false),
+        mail = MailConfig(
+            enabled = prefs.getBoolean(KEY_MAIL_ENABLED, false),
+            imapHost = prefs.getString(KEY_IMAP_HOST, "") ?: "",
+            imapPort = prefs.getInt(KEY_IMAP_PORT, 993),
+            smtpHost = prefs.getString(KEY_SMTP_HOST, "") ?: "",
+            smtpPort = prefs.getInt(KEY_SMTP_PORT, 465),
+            username = prefs.getString(KEY_MAIL_USER, "") ?: "",
+            password = prefs.getString(KEY_MAIL_PASSWORD, "") ?: "",
+            fromAddress = prefs.getString(KEY_MAIL_FROM, "") ?: "",
+            folder = prefs.getString(KEY_MAIL_FOLDER, "INBOX") ?: "INBOX",
+            daysBack = prefs.getInt(KEY_MAIL_DAYS, 30),
+        ),
     )
 
     fun save(settings: AppSettings) {
@@ -49,6 +63,16 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_INCLUDE_PENDING, c.includePending)
             .putBoolean(KEY_REQUEST_PII, c.requestPii)
             .putBoolean(KEY_DEMO, settings.demoMode)
+            .putBoolean(KEY_MAIL_ENABLED, settings.mail.enabled)
+            .putString(KEY_IMAP_HOST, settings.mail.imapHost.trim())
+            .putInt(KEY_IMAP_PORT, settings.mail.imapPort)
+            .putString(KEY_SMTP_HOST, settings.mail.smtpHost.trim())
+            .putInt(KEY_SMTP_PORT, settings.mail.smtpPort)
+            .putString(KEY_MAIL_USER, settings.mail.username.trim())
+            .putString(KEY_MAIL_PASSWORD, settings.mail.password)
+            .putString(KEY_MAIL_FROM, settings.mail.fromAddress.trim())
+            .putString(KEY_MAIL_FOLDER, settings.mail.folder.trim().ifBlank { "INBOX" })
+            .putInt(KEY_MAIL_DAYS, settings.mail.daysBack)
             .apply()
     }
 
@@ -63,6 +87,16 @@ class SettingsStore(context: Context) {
         private const val KEY_INCLUDE_PENDING = "include_pending"
         private const val KEY_REQUEST_PII = "request_pii"
         private const val KEY_DEMO = "demo_mode"
+        private const val KEY_MAIL_ENABLED = "mail_enabled"
+        private const val KEY_IMAP_HOST = "imap_host"
+        private const val KEY_IMAP_PORT = "imap_port"
+        private const val KEY_SMTP_HOST = "smtp_host"
+        private const val KEY_SMTP_PORT = "smtp_port"
+        private const val KEY_MAIL_USER = "mail_user"
+        private const val KEY_MAIL_PASSWORD = "mail_password"
+        private const val KEY_MAIL_FROM = "mail_from"
+        private const val KEY_MAIL_FOLDER = "mail_folder"
+        private const val KEY_MAIL_DAYS = "mail_days"
 
         private fun createPrefs(context: Context): SharedPreferences = try {
             val key = MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
