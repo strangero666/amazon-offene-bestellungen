@@ -36,7 +36,7 @@ fun App(vm: OrdersViewModel = viewModel()) {
             Screen.List -> OrderListScreen(state, vm)
             is Screen.Detail -> {
                 BackHandler { vm.back() }
-                OrderDetailScreen(state, screen.orderId, onBack = vm::back, onOpenMessage = { vm.openMessage(it, screen) })
+                OrderDetailScreen(state, screen.orderId, vm, onBack = vm::back, onOpenMessage = { vm.openMessage(it, screen) })
             }
             Screen.Messages -> {
                 BackHandler { vm.back() }

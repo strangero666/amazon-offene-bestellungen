@@ -9,6 +9,7 @@ Zeigt alle offenen Amazon-Bestellungen (nicht versandt, teilweise versandt, opti
 - **Stornierungsanfragen des Käufers**: rot markiert, mit Grund, immer ganz oben, eigener Filter „Stornoanfragen“
 - Suche, Filter (Alle / Stornoanfragen / Überfällig / Heute fällig), Nummer/Adresse kopieren, Bestellung direkt im Seller Central öffnen
 - **Käufernachrichten** lesen und beantworten (über dein E-Mail-Postfach, siehe Abschnitt 3), mit Zuordnung zur Bestellung
+- **Plentymarkets-Anbindung**: Stornierungsanfragen mit einem Knopf annehmen (Plenty-Status 8 + Bestätigung bei Amazon) und DHL-Adresskorrektur für Aufträge im Status 2 (Vorschlag annehmen → Adresse in Plenty ändern → Status 5)
 - Demo-Modus mit Beispieldaten, um die App ohne Zugangsdaten anzuschauen
 
 Die App nutzt die neue **Orders API v2026-01-01** der Selling Partner API (SP-API). Die alte Version (v0) stellt Amazon bis 27.03.2027 ab.
@@ -71,7 +72,21 @@ Amazon bietet keine Schnittstelle, um Käufernachrichten per App zu lesen. Amazo
 
 Hinweise: Antworten nur auf Nachrichten, die der Käufer geschickt hat. Keine Links, Werbung oder eigene Kontaktdaten senden (Amazon-Richtlinien). Als „beantwortet“ markiert die App nur Antworten, die aus der App gesendet wurden.
 
-## 4. Gut zu wissen
+## 4. Plentymarkets einrichten
+
+1. In Plentymarkets einen eigenen Benutzer für die App anlegen (Einrichtung → Konto → Benutzer) mit Zugriff auf die REST-API und Rechten für Aufträge (lesen/bearbeiten). Die REST-API gibt es ab Vertrag „Expand“.
+2. In der App unter **Einstellungen → Plentymarkets** eintragen:
+   - System-URL, z. B. `https://p12345.my.plentysystems.com` (die Plenty-ID steht in Plenty unter Einrichtung → Mandant)
+   - Benutzername und Passwort
+   - Status: „Adresse prüfen bei“ (Standard 2), „Danach Status“ (Standard 5), „Storno-Status“ (Standard 8)
+3. Für Stornierungen zusätzlich bei Amazon die **Händler-ID (Seller ID)** eintragen (Seller Central → Einstellungen → Kontoinformationen → Händlerkennung).
+
+**Stornierung annehmen:** Bei Bestellungen mit Stornierungsanfrage des Käufers gibt es in der Detailansicht den Knopf „Stornierung annehmen“. Nach einer Sicherheitsabfrage setzt die App den Plenty-Auftrag (gefunden über die externe Auftragsnummer = Amazon-Bestellnummer) auf Status 8 und bestätigt die Stornierung bei Amazon mit dem Grund „Käufer hat storniert“ (zählt nicht gegen die Stornoquote). Amazon verarbeitet das im Hintergrund, meist innerhalb von Minuten; „Stand bei Amazon prüfen“ zeigt das Ergebnis.
+⚠️ Prüfe in Plenty unter Einrichtung → Aufträge → Ereignisse, ob ein Ereignis bei Status 8 selbst eine Stornierung an Amazon meldet. Dann würde Amazon zwei Stornierungen bekommen (meist harmlos, erzeugt aber eine Fehlermeldung).
+
+**DHL-Adresskorrektur:** Die App lädt bei jedem Aktualisieren alle Plenty-Aufträge im Status 2. Passende Amazon-Bestellungen tragen das Kennzeichen „Plenty: Adresse prüfen“ (Filter „Adresse prüfen“). In der Detailansicht siehst du die bisherige Adresse und einen Vorschlag (Hausnummer getrennt, Packstation/Postfiliale mit Postnummer, PLZ bereinigt, Firma bei Packstation entfernt …). Du kannst jedes Feld noch ändern. „Korrektur übernehmen“ ändert die Lieferadresse in Plenty und setzt den Status auf 5. Landet der Auftrag danach wieder im Status 2, zeigt die App „Adresskorrektur fehlgeschlagen“ und bietet die Korrektur erneut an.
+
+## 5. Gut zu wissen
 
 - **Abrufgrenze:** Amazon erlaubt für die Bestellsuche nur wenige Abrufe (kurz hintereinander ca. 20, danach etwa einer alle 3 Minuten). Die App merkt sich den letzten Stand und lädt beim Öffnen nur neu, wenn er älter als 5 Minuten ist. Neu laden: nach unten ziehen oder ↻ tippen.
 - **Zeitraum:** Standardmäßig werden Bestellungen der letzten 30 Tage durchsucht (einstellbar bis 90).

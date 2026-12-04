@@ -8,11 +8,15 @@ import androidx.security.crypto.MasterKey
 import com.sellerorders.app.api.Region
 import com.sellerorders.app.api.SpApiConfig
 import com.sellerorders.app.mail.MailConfig
+import com.sellerorders.app.plenty.PlentyConfig
 
 data class AppSettings(
     val api: SpApiConfig,
     val demoMode: Boolean,
     val mail: MailConfig = MailConfig(),
+    val plenty: PlentyConfig = PlentyConfig(),
+    /** Amazon Händler-ID (Merchant Token), nötig für Storno-Feeds. */
+    val sellerId: String = "",
 )
 
 /**
@@ -48,6 +52,15 @@ class SettingsStore(context: Context) {
             folder = prefs.getString(KEY_MAIL_FOLDER, "INBOX") ?: "INBOX",
             daysBack = prefs.getInt(KEY_MAIL_DAYS, 30),
         ),
+        plenty = PlentyConfig(
+            baseUrl = prefs.getString(KEY_PLENTY_URL, "") ?: "",
+            username = prefs.getString(KEY_PLENTY_USER, "") ?: "",
+            password = prefs.getString(KEY_PLENTY_PASSWORD, "") ?: "",
+            cancelStatus = prefs.getFloat(KEY_PLENTY_CANCEL, 8f).toDouble().roundStatus(),
+            addressCheckStatus = prefs.getFloat(KEY_PLENTY_CHECK, 2f).toDouble().roundStatus(),
+            releaseStatus = prefs.getFloat(KEY_PLENTY_RELEASE, 5f).toDouble().roundStatus(),
+        ),
+        sellerId = prefs.getString(KEY_SELLER_ID, "") ?: "",
     )
 
     fun save(settings: AppSettings) {
@@ -73,6 +86,13 @@ class SettingsStore(context: Context) {
             .putString(KEY_MAIL_FROM, settings.mail.fromAddress.trim())
             .putString(KEY_MAIL_FOLDER, settings.mail.folder.trim().ifBlank { "INBOX" })
             .putInt(KEY_MAIL_DAYS, settings.mail.daysBack)
+            .putString(KEY_PLENTY_URL, settings.plenty.baseUrl.trim())
+            .putString(KEY_PLENTY_USER, settings.plenty.username.trim())
+            .putString(KEY_PLENTY_PASSWORD, settings.plenty.password)
+            .putFloat(KEY_PLENTY_CANCEL, settings.plenty.cancelStatus.toFloat())
+            .putFloat(KEY_PLENTY_CHECK, settings.plenty.addressCheckStatus.toFloat())
+            .putFloat(KEY_PLENTY_RELEASE, settings.plenty.releaseStatus.toFloat())
+            .putString(KEY_SELLER_ID, settings.sellerId.trim())
             .apply()
     }
 
@@ -97,6 +117,16 @@ class SettingsStore(context: Context) {
         private const val KEY_MAIL_FROM = "mail_from"
         private const val KEY_MAIL_FOLDER = "mail_folder"
         private const val KEY_MAIL_DAYS = "mail_days"
+        private const val KEY_PLENTY_URL = "plenty_url"
+        private const val KEY_PLENTY_USER = "plenty_user"
+        private const val KEY_PLENTY_PASSWORD = "plenty_password"
+        private const val KEY_PLENTY_CANCEL = "plenty_cancel_status"
+        private const val KEY_PLENTY_CHECK = "plenty_check_status"
+        private const val KEY_PLENTY_RELEASE = "plenty_release_status"
+        private const val KEY_SELLER_ID = "seller_id"
+
+        /** Float-Rundungsfehler vermeiden (8.1f -> 8.1). */
+        private fun Double.roundStatus(): Double = Math.round(this * 100) / 100.0
 
         private fun createPrefs(context: Context): SharedPreferences = try {
             val key = MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()

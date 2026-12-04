@@ -8,6 +8,10 @@ import com.sellerorders.app.api.SpApiException
 import com.sellerorders.app.api.sortedByUrgency
 import com.sellerorders.app.data.AppSettings
 import com.sellerorders.app.data.MessageCache
+import com.sellerorders.app.data.PlentyState
+import com.sellerorders.app.data.PlentyStateStore
+import com.sellerorders.app.plenty.PlentyAddress
+import com.sellerorders.app.plenty.PlentyOrder
 import com.sellerorders.app.mail.BuyerMessage
 import com.sellerorders.app.mail.SentReply
 import com.sellerorders.app.data.OrderCache
@@ -49,7 +53,20 @@ data class UiState(
     val sendError: String? = null,
     /** Erhöht sich nach jedem erfolgreichen Senden (zum Leeren des Eingabefelds). */
     val sentCounter: Int = 0,
+    val plentyEnabled: Boolean = false,
+    val plenty: PlentyState = PlentyState(),
+    val plentyLoading: Boolean = false,
+    val plentyError: String? = null,
+    /** Läuft gerade eine Plenty-/Storno-Aktion? */
+    val actionRunning: Boolean = false,
+    val actionError: String? = null,
+    val actionDone: String? = null,
 ) {
+    fun plentyFor(amazonOrderId: String): PlentyOrder? = plenty.orders[amazonOrderId]
+    fun needsAddressCheck(amazonOrderId: String) = amazonOrderId in plenty.inCheckStatus
+    fun addressFixFailed(amazonOrderId: String) =
+        needsAddressCheck(amazonOrderId) && plenty.addressFixes.containsKey(amazonOrderId)
+
     fun messagesFor(orderId: String) = messages.filter { it.orderId == orderId }
     fun repliesFor(messageId: String) = replies.filter { it.inReplyTo == messageId }
     fun isAnswered(m: BuyerMessage) = replies.any { it.inReplyTo == m.messageId }
@@ -59,7 +76,7 @@ data class UiState(
 }
 
 class OrdersViewModel(app: Application) : AndroidViewModel(app) {
-    private val repo = OrdersRepository(SettingsStore(app), OrderCache(app), MessageCache(app))
+    private val repo = OrdersRepository(SettingsStore(app), OrderCache(app), MessageCache(app), PlentyStateStore(app))
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state
 
@@ -76,11 +93,66 @@ class OrdersViewModel(app: Application) : AndroidViewModel(app) {
             messagesEnabled = repo.messagesEnabled(),
             messages = repo.cachedMessages().messages,
             replies = repo.cachedMessages().replies,
+            plentyEnabled = repo.plentyEnabled(),
+            plenty = repo.plentyState(),
         )
         // Beim Start automatisch laden, wenn der letzte Abruf älter als 5 Minuten ist.
         val stale = cached == null || System.currentTimeMillis() - cached.fetchedAtEpochMs > 5 * 60_000
         if (_state.value.isConfigured && stale) refresh()
-        else refreshMessages()
+        else {
+            refreshMessages()
+            refreshPlenty()
+        }
+    }
+
+    fun refreshPlenty() {
+        if (!_state.value.plentyEnabled || _state.value.plentyLoading) return
+        _state.update { it.copy(plentyLoading = true, plentyError = null) }
+        viewModelScope.launch {
+            try {
+                val p = repo.refreshPlenty()
+                _state.update { it.copy(plentyLoading = false, plenty = p) }
+            } catch (e: Exception) {
+                _state.update { it.copy(plentyLoading = false, plentyError = e.message ?: e.javaClass.simpleName) }
+            }
+        }
+    }
+
+    fun lookupPlenty(amazonOrderId: String) {
+        if (!_state.value.plentyEnabled) return
+        _state.update { it.copy(plentyLoading = true, plentyError = null) }
+        viewModelScope.launch {
+            try {
+                val p = repo.lookupPlenty(amazonOrderId)
+                _state.update { it.copy(plentyLoading = false, plenty = p) }
+            } catch (e: Exception) {
+                _state.update { it.copy(plentyLoading = false, plentyError = e.message ?: e.javaClass.simpleName) }
+            }
+        }
+    }
+
+    private fun runAction(done: String, block: suspend () -> PlentyState) {
+        if (_state.value.actionRunning) return
+        _state.update { it.copy(actionRunning = true, actionError = null, actionDone = null) }
+        viewModelScope.launch {
+            try {
+                val p = block()
+                _state.update { it.copy(actionRunning = false, plenty = p, actionDone = done) }
+            } catch (e: Exception) {
+                _state.update { it.copy(actionRunning = false, actionError = e.message ?: e.javaClass.simpleName) }
+            }
+        }
+    }
+
+    fun acceptAddressFix(amazonOrderId: String, plentyOrder: PlentyOrder, address: PlentyAddress) =
+        runAction("Adresse in Plentymarkets geändert und Status gesetzt.") {
+            repo.acceptAddressFix(amazonOrderId, plentyOrder, address)
+        }
+
+    fun acceptCancellation(order: Order) = runAction("Stornierung ausgeführt.") { repo.acceptCancellation(order) }
+
+    fun refreshCancelFeed(amazonOrderId: String) = runAction("Stand bei Amazon abgefragt.") {
+        repo.refreshCancelFeed(amazonOrderId)
     }
 
     fun refreshMessages() {
@@ -127,6 +199,7 @@ class OrdersViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refresh() {
         refreshMessages()
+        refreshPlenty()
         if (_state.value.loading) return
         _state.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
@@ -151,7 +224,8 @@ class OrdersViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openOrder(orderId: String) {
-        _state.update { it.copy(screen = Screen.Detail(orderId), detailError = null) }
+        _state.update { it.copy(screen = Screen.Detail(orderId), detailError = null, actionError = null, actionDone = null) }
+        if (_state.value.plentyFor(orderId) == null || _state.value.plentyFor(orderId)?.statusId == null) lookupPlenty(orderId)
         val order = _state.value.orders.firstOrNull { it.orderId == orderId }
         // Wenn in der Liste keine Positionen enthalten sind, die Bestellung einzeln nachladen.
         if (order != null && order.orderItems.isNotEmpty()) return
@@ -187,6 +261,7 @@ class OrdersViewModel(app: Application) : AndroidViewModel(app) {
                 messagesEnabled = repo.messagesEnabled(),
                 messages = if (mailChanged) emptyList() else it.messages,
                 messagesError = null,
+                plentyEnabled = repo.plentyEnabled(),
             )
         }
         _state.update {
@@ -197,7 +272,11 @@ class OrdersViewModel(app: Application) : AndroidViewModel(app) {
                 it.copy(settings = settings, screen = Screen.List)
             }
         }
+        val plentyChanged = old?.plenty != settings.plenty || old?.demoMode != settings.demoMode
         if (changed && _state.value.isConfigured) refresh()
-        else if (mailChanged) refreshMessages()
+        else {
+            if (mailChanged) refreshMessages()
+            if (plentyChanged) refreshPlenty()
+        }
     }
 }

@@ -10,7 +10,9 @@ import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -82,6 +84,74 @@ class SpApiClient(
         val element = SpJson.parseToJsonElement(body).jsonObject
         val orderJson = (element["order"] as? JsonObject) ?: element
         SpJson.decodeFromJsonElement(Order.serializer(), orderJson)
+    }
+
+    /**
+     * Bestätigt eine vom Käufer angefragte Stornierung bei Amazon über den Feed
+     * POST_ORDER_ACKNOWLEDGEMENT_DATA (Grund „BuyerCanceled“). Liefert die Feed-ID.
+     * Amazon verarbeitet den Feed asynchron (meist Minuten, bis zu einigen Stunden).
+     */
+    suspend fun submitBuyerCancellation(sellerId: String, order: Order): String = withContext(Dispatchers.IO) {
+        require(sellerId.isNotBlank()) { "Händler-ID (Seller ID) fehlt in den Einstellungen." }
+        val itemIds = order.orderItems.mapNotNull { it.orderItemId }
+        if (itemIds.isEmpty()) throw SpApiException("Die Bestellung hat keine Positionen – bitte Liste neu laden.")
+        val xml = CancelFeedXml.buyerCanceled(sellerId, order.orderId, itemIds)
+        val contentType = "text/xml; charset=UTF-8"
+
+        val doc = SpJson.decodeFromString(
+            CreateFeedDocumentResponse.serializer(),
+            sendJson("POST", "/feeds/2021-06-30/documents", """{"contentType":"$contentType"}"""),
+        )
+        // Hochladen an die vorab signierte URL (ohne Amazon-Token).
+        val upload = Request.Builder().url(doc.url)
+            .put(xml.toByteArray(Charsets.UTF_8).toRequestBody(contentType.toMediaType()))
+            .build()
+        val (code, body) = execute(upload)
+        if (code !in 200..299) throw SpApiException("Hochladen des Storno-Feeds fehlgeschlagen ($code): ${body.take(200)}", code)
+
+        val marketplace = order.salesChannel?.marketplaceId ?: config.marketplaceIds.first()
+        val feedBody = """{"feedType":"POST_ORDER_ACKNOWLEDGEMENT_DATA","marketplaceIds":["$marketplace"],"inputFeedDocumentId":"${doc.feedDocumentId}"}"""
+        SpJson.decodeFromString(CreateFeedResponse.serializer(), sendJson("POST", "/feeds/2021-06-30/feeds", feedBody)).feedId
+    }
+
+    suspend fun getFeedStatus(feedId: String): FeedStatus = withContext(Dispatchers.IO) {
+        SpJson.decodeFromString(FeedStatus.serializer(), getJson("$baseUrl/feeds/2021-06-30/feeds/$feedId".toHttpUrl()))
+    }
+
+    /** Lädt den Verarbeitungsbericht eines Feeds (Text/XML). */
+    suspend fun getFeedResult(resultFeedDocumentId: String): String = withContext(Dispatchers.IO) {
+        val doc = SpJson.decodeFromString(
+            FeedDocument.serializer(),
+            getJson("$baseUrl/feeds/2021-06-30/documents/$resultFeedDocumentId".toHttpUrl()),
+        )
+        val response = http.newCall(Request.Builder().url(doc.url).get().build()).execute()
+        response.use { r ->
+            val bytes = r.body?.bytes() ?: ByteArray(0)
+            if (doc.compressionAlgorithm.equals("GZIP", ignoreCase = true)) {
+                java.util.zip.GZIPInputStream(bytes.inputStream()).bufferedReader().readText()
+            } else {
+                String(bytes, Charsets.UTF_8)
+            }
+        }
+    }
+
+    private suspend fun sendJson(method: String, path: String, json: String): String {
+        var attempt = 0
+        while (true) {
+            val request = Request.Builder()
+                .url("$baseUrl$path")
+                .header("x-amz-access-token", accessToken())
+                .header("Accept", "application/json")
+                .method(method, json.toRequestBody("application/json".toMediaType()))
+                .build()
+            val (code, body) = execute(request)
+            if (code in 200..299) return body
+            if (code == 429 && attempt < retryDelaysMs.size) {
+                delay(retryDelaysMs[attempt++])
+                continue
+            }
+            throw SpApiException(describeError(code, body), code, isRateLimited = code == 429)
+        }
     }
 
     private fun includedData(withPii: Boolean): String {
