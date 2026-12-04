@@ -6,7 +6,6 @@ import com.sellerorders.app.api.SpApiClient
 import com.sellerorders.app.mail.BuyerMessage
 import com.sellerorders.app.mail.MailClient
 import com.sellerorders.app.mail.SentReply
-import com.sellerorders.app.api.Order
 import com.sellerorders.app.api.cancellationRequest
 import com.sellerorders.app.plenty.PlentyAddress
 import com.sellerorders.app.plenty.PlentyClient
