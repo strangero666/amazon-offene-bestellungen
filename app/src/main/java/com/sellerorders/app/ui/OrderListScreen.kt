@@ -1,0 +1,218 @@
+package com.sellerorders.app.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.sellerorders.app.api.*
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private enum class Filter(val label: String) { ALL("Alle"), CANCEL("Stornoanfragen"), OVERDUE("Überfällig"), TODAY("Heute fällig") }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun OrderListScreen(state: UiState, vm: OrdersViewModel) {
+    var filter by remember { mutableStateOf(Filter.ALL) }
+    val query = state.search.trim().lowercase()
+    val visible = state.orders.filter { o ->
+        when (filter) {
+            Filter.ALL -> true
+            Filter.CANCEL -> o.hasCancellationRequest
+            Filter.OVERDUE -> o.isOverdue()
+            Filter.TODAY -> o.isDueToday()
+        }
+    }.filter { o ->
+        query.isEmpty() || listOfNotNull(
+            o.orderId, o.buyer?.buyerName, o.address?.name, o.address?.city,
+            *o.orderItems.flatMap { listOfNotNull(it.product?.title, it.product?.sellerSku, it.product?.asin) }.toTypedArray(),
+        ).any { it.lowercase().contains(query) }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Offene Bestellungen (${state.orders.size})") },
+                actions = {
+                    IconButton(onClick = vm::refresh, enabled = !state.loading) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Aktualisieren")
+                    }
+                    IconButton(onClick = vm::openSettings) {
+                        Icon(Icons.Default.Settings, contentDescription = "Einstellungen")
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        PullToRefreshBox(
+            isRefreshing = state.loading,
+            onRefresh = vm::refresh,
+            modifier = Modifier.padding(padding).fillMaxSize(),
+        ) {
+            LazyColumn(
+                contentPadding = PaddingValues(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                item {
+                    OutlinedTextField(
+                        value = state.search,
+                        onValueChange = vm::setSearch,
+                        placeholder = { Text("Suche: Bestellnr., Name, Artikel, SKU") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                item {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    ) {
+                        Filter.entries.forEach { f ->
+                            val count = when (f) {
+                                Filter.ALL -> state.orders.size
+                                Filter.CANCEL -> state.orders.count { it.hasCancellationRequest }
+                                Filter.OVERDUE -> state.orders.count { it.isOverdue() }
+                                Filter.TODAY -> state.orders.count { it.isDueToday() }
+                            }
+                            FilterChip(
+                                selected = filter == f,
+                                onClick = { filter = f },
+                                label = { Text("${f.label} $count") },
+                            )
+                        }
+                    }
+                }
+                state.fetchedAtEpochMs?.let { ts ->
+                    item {
+                        Text(
+                            "Stand: " + SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.GERMANY).format(Date(ts)),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                state.error?.let { item { Banner(it, isError = true) } }
+                items(state.warnings) { Banner(it, isError = false) }
+                if (visible.isEmpty() && !state.loading) {
+                    item {
+                        Text(
+                            if (state.orders.isEmpty() && state.fetchedAtEpochMs != null) "Keine offenen Bestellungen. 🎉"
+                            else if (state.orders.isEmpty()) "Zum Laden nach unten ziehen."
+                            else "Keine Bestellungen für diesen Filter.",
+                            modifier = Modifier.padding(24.dp),
+                        )
+                    }
+                }
+                items(visible, key = { it.orderId }) { order ->
+                    OrderCard(order, onClick = { vm.openOrder(order.orderId) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun Banner(text: String, isError: Boolean) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = if (isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
+        ),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(text, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+fun StatusChip(text: String, color: Color, textColor: Color = Color.White) {
+    Surface(color = color, shape = MaterialTheme.shapes.small) {
+        Text(
+            text,
+            color = textColor,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+        )
+    }
+}
+
+val CancelRed = Color(0xFFC62828)
+val OverdueOrange = Color(0xFFEF6C00)
+val TodayAmber = Color(0xFFF9A825)
+
+@Composable
+fun OrderCard(order: Order, onClick: () -> Unit) {
+    val cancel = order.hasCancellationRequest
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        colors = if (cancel) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+        else CardDefaults.cardColors(),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (cancel) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Default.Warning, contentDescription = null, tint = CancelRed)
+                    Text(
+                        "STORNIERUNG ANGEFRAGT" + (order.cancellationReasons().firstOrNull()?.let { " – $it" } ?: ""),
+                        color = CancelRed,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(order.orderId, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text(formatMoney(order.proceeds?.grandTotal), fontWeight = FontWeight.Bold)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                StatusChip(statusLabel(order.status), MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary)
+                when {
+                    order.isOverdue() -> StatusChip("Versand überfällig", OverdueOrange)
+                    order.isDueToday() -> StatusChip("Heute versenden", TodayAmber, Color.Black)
+                }
+                if (order.fulfillment?.fulfillmentServiceLevel != null && order.fulfillment.fulfillmentServiceLevel != "STANDARD") {
+                    StatusChip(serviceLevelLabel(order.fulfillment.fulfillmentServiceLevel), MaterialTheme.colorScheme.tertiary)
+                }
+            }
+            Text("Bestellt: ${formatDateTime(order.createdTime)}", style = MaterialTheme.typography.bodySmall)
+            Text(
+                "Versand bis: ${formatDateTime(order.fulfillment?.shipByWindow?.latestDateTime)}",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = if (order.isOverdue() || order.isDueToday()) FontWeight.Bold else FontWeight.Normal,
+            )
+            val who = listOfNotNull(
+                order.address?.name ?: order.buyer?.buyerName,
+                listOfNotNull(order.address?.postalCode, order.address?.city).joinToString(" ").ifBlank { null },
+            ).joinToString(", ")
+            if (who.isNotBlank()) Text(who, style = MaterialTheme.typography.bodyMedium)
+            order.orderItems.take(3).forEach { item ->
+                Text(
+                    "${item.quantityOrdered} × ${item.product?.title ?: item.product?.sellerSku ?: "Artikel"}",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            if (order.orderItems.size > 3) {
+                Text("+ ${order.orderItems.size - 3} weitere Positionen", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
