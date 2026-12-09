@@ -1,0 +1,27 @@
+# Start:   docker compose up -d --build
+# Log:     docker compose logs -f
+# Stopp:   docker compose down
+services:
+  web:
+    build:
+      context: ..
+      dockerfile: web/Dockerfile
+    image: offene-bestellungen-web
+    container_name: offene-bestellungen
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # Erster Administrator (nur beim allerersten Start). Ohne Passwort wird eines erzeugt und im Log angezeigt.
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      # Auf "true" setzen, sobald die Seite nur noch über https:// aufgerufen wird (z. B. Tailscale Serve).
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      # Optional: eigener Hauptschlüssel (openssl rand -base64 32). Sonst wird data/secret.key erzeugt.
+      APP_SECRET_KEY: ${APP_SECRET_KEY:-}
+    volumes:
+      - daten:/data
+
+volumes:
+  daten:
