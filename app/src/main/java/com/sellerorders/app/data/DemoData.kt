@@ -81,6 +81,22 @@ object DemoData {
                         "KB-50", Condition("NEW", "NEW"), ProductPrice(eur("9.99")))),
                 ),
             ),
+            Order(
+                orderId = "303-4444444-5555555",
+                createdTime = t(-26),
+                salesChannel = channel,
+                buyer = Buyer(buyerName = "Lena Lang"),
+                recipient = Recipient(Address(name = "Lena Lang", addressLine1 = "Seestraße 9",
+                    postalCode = "70173", city = "Stuttgart", countryCode = "DE")),
+                proceeds = OrderProceeds(eur("24.90")),
+                fulfillment = OrderFulfillment("UNSHIPPED", "MERCHANT", "STANDARD",
+                    TimeWindow(t(-24), t(10)), TimeWindow(t(30), t(80))),
+                orderItems = listOf(
+                    OrderItem("55555555555551", 1, Product("B0EXAMPLE6", "Thermobecher 400 ml",
+                        "TB-400", Condition("NEW", "NEW"), ProductPrice(eur("24.90"))),
+                        ItemFulfillment(0, 1)),
+                ),
+            ),
         )
     }
 
@@ -119,6 +135,10 @@ object DemoData {
                 address1 = "Musterstraße 12", address2 = "", postalCode = "10115", town = "Berlin", countryId = 1)),
             order(1002, "028-7777777-1111111", 5.0, PlentyAddress(id = 502, name1 = "Beispiel GmbH", name2 = "Max",
                 name3 = "Beispiel", address1 = "Hauptstraße", address2 = "5", postalCode = "80331", town = "München", countryId = 1)),
+            order(1004, "306-9999999-3333333", 4.1, PlentyAddress(id = 504, name2 = "Tom", name3 = "Test",
+                address1 = "Gartenweg", address2 = "3", postalCode = "20095", town = "Hamburg", countryId = 1)),
+            order(1005, "303-4444444-5555555", 7.0, PlentyAddress(id = 505, name2 = "Lena", name3 = "Lang",
+                address1 = "Seestraße", address2 = "9", postalCode = "70173", town = "Stuttgart", countryId = 1)),
             order(1003, "305-5555555-2222222", 2.0, PlentyAddress(id = 503, name2 = "Anna", name3 = "Schmidt",
                 address1 = "Packstation 123", address3 = "Postnummer 87654321", postalCode = "50667", town = "Köln", countryId = 1)),
         )

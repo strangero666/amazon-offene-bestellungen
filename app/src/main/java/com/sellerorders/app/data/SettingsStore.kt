@@ -59,6 +59,8 @@ class SettingsStore(context: Context) {
             cancelStatus = prefs.getFloat(KEY_PLENTY_CANCEL, 8f).toDouble().roundStatus(),
             addressCheckStatus = prefs.getFloat(KEY_PLENTY_CHECK, 2f).toDouble().roundStatus(),
             releaseStatus = prefs.getFloat(KEY_PLENTY_RELEASE, 5f).toDouble().roundStatus(),
+            shippedStatus = prefs.getFloat(KEY_PLENTY_SHIPPED, 7f).toDouble().roundStatus(),
+            giftCardStatus = prefs.getFloat(KEY_PLENTY_GIFT, 4.1f).toDouble().roundStatus(),
         ),
         sellerId = prefs.getString(KEY_SELLER_ID, "") ?: "",
     )
@@ -92,6 +94,8 @@ class SettingsStore(context: Context) {
             .putFloat(KEY_PLENTY_CANCEL, settings.plenty.cancelStatus.toFloat())
             .putFloat(KEY_PLENTY_CHECK, settings.plenty.addressCheckStatus.toFloat())
             .putFloat(KEY_PLENTY_RELEASE, settings.plenty.releaseStatus.toFloat())
+            .putFloat(KEY_PLENTY_SHIPPED, settings.plenty.shippedStatus.toFloat())
+            .putFloat(KEY_PLENTY_GIFT, settings.plenty.giftCardStatus.toFloat())
             .putString(KEY_SELLER_ID, settings.sellerId.trim())
             .apply()
     }
@@ -124,6 +128,8 @@ class SettingsStore(context: Context) {
         private const val KEY_PLENTY_CHECK = "plenty_check_status"
         private const val KEY_PLENTY_RELEASE = "plenty_release_status"
         private const val KEY_SELLER_ID = "seller_id"
+        private const val KEY_PLENTY_SHIPPED = "plenty_shipped_status"
+        private const val KEY_PLENTY_GIFT = "plenty_gift_status"
 
         /** Float-Rundungsfehler vermeiden (8.1f -> 8.1). */
         private fun Double.roundStatus(): Double = Math.round(this * 100) / 100.0
