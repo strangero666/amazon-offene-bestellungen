@@ -19,6 +19,7 @@ class OrdersRepository(
     private val cache: OrderCache,
     private val messageCache: MessageCache,
     private val plentyStore: PlentyStateStore,
+    private val articleStore: ArticleStore,
 ) {
     private var plentyClient: PlentyClient? = null
     private var plentyClientConfig: Any? = null
@@ -303,6 +304,72 @@ class OrdersRepository(
             }
         }
         val newState = state.copy(cancellations = state.cancellations + (amazonOrderId to updated))
+        plentyStore.write(newState)
+        return newState
+    }
+
+    // ---------------- Artikel & Paketaufteilung ----------------
+
+    fun articles(): ArticleData = articleStore.read()
+
+    suspend fun refreshArticles(): ArticleData {
+        val settings = settingsStore.load()
+        val list = when {
+            settings.demoMode -> DemoData.plentyArticles()
+            settings.plenty.isComplete -> plenty(settings).activeArticlesWithStock()
+            else -> return articleStore.read()
+        }
+        val data = articleStore.read().copy(fetchedAtEpochMs = System.currentTimeMillis(), articles = list)
+        articleStore.write(data)
+        return data
+    }
+
+    fun setMaxPerPackage(variationId: Int, max: Int?): ArticleData {
+        val data = articleStore.read()
+        val map = if (max == null || max <= 0) data.maxPerPackage - variationId else data.maxPerPackage + (variationId to max)
+        val updated = data.copy(maxPerPackage = map)
+        articleStore.write(updated)
+        return updated
+    }
+
+    /** Aufteilungsvorschlag für einen Plenty-Auftrag. */
+    fun planPackages(plentyOrder: PlentyOrder): com.sellerorders.app.plenty.PackagePlanner.Plan {
+        val lines = plentyOrder.orderItems.filter { it.isArticle }.map {
+            com.sellerorders.app.plenty.PackagePlanner.Line(it.id, it.itemVariationId!!, it.orderItemName ?: "Artikel", it.quantity.toInt())
+        }
+        return com.sellerorders.app.plenty.PackagePlanner.plan(lines, articleStore.read().maxPerPackage)
+    }
+
+    /**
+     * Teilt den Plenty-Auftrag in Lieferaufträge auf (ein Lieferauftrag je Paket).
+     * Positionen ohne Artikel (z. B. Versandkosten) kommen in den ersten Lieferauftrag,
+     * damit keine Restmengen am Hauptauftrag bleiben.
+     */
+    suspend fun splitIntoDeliveryOrders(amazonOrderId: String, plentyOrder: PlentyOrder): PlentyState {
+        val settings = settingsStore.load()
+        val plan = planPackages(plentyOrder)
+        require(plan.needsSplit) { "Der Auftrag passt in ein Paket – keine Aufteilung nötig." }
+        require(plentyOrder.hasDeliveryOrders != true) { "Für diesen Auftrag gibt es in Plentymarkets schon Lieferaufträge." }
+        val others = plentyOrder.orderItems.filter { !it.isArticle && it.quantity > 0 }
+        val created = mutableListOf<Int?>()
+        var error: String? = null
+        for ((index, pkg) in plan.packages.withIndex()) {
+            val quantities = pkg.associate { it.line.orderItemId to it.quantity }.toMutableMap()
+            if (index == 0) others.forEach { quantities[it.id] = it.quantity.toInt().coerceAtLeast(1) }
+            try {
+                created += if (settings.demoMode) { delay(300); 5000 + index } else
+                    plenty(settings).createDeliveryOrder(plentyOrder.id, quantities)
+            } catch (e: Exception) {
+                error = "Paket ${index + 1} von ${plan.packageCount}: ${e.message}"
+                break
+            }
+        }
+        val record = SplitRecord(amazonOrderId, plentyOrder.id, System.currentTimeMillis(), created, plan.packageCount, error)
+        val state = plentyStore.read()
+        val newState = state.copy(
+            splits = state.splits + (amazonOrderId to record),
+            orders = if (created.isNotEmpty()) state.orders + (amazonOrderId to plentyOrder.copy(hasDeliveryOrders = true)) else state.orders,
+        )
         plentyStore.write(newState)
         return newState
     }

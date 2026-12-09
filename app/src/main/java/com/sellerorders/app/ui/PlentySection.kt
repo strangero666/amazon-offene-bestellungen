@@ -47,6 +47,8 @@ fun PlentySection(state: UiState, order: Order, vm: OrdersViewModel) {
 
         if (order.hasCancellationRequest) CancellationCard(state, order, vm)
 
+        if (plentyOrder != null && !order.hasCancellationRequest) SplitCard(state, order.orderId, plentyOrder, vm)
+
         if (plentyOrder != null && state.needsAddressCheck(order.orderId)) {
             AddressFixCard(state, order.orderId, plentyOrder, vm)
         } else if (plentyOrder != null && state.plenty.addressFixes.containsKey(order.orderId)) {
@@ -222,3 +224,67 @@ fun formatPlentyAddress(a: PlentyAddress): String = listOfNotNull(
     a.address3, a.postNumber?.let { "Postnummer $it" },
     listOfNotNull(a.postalCode, a.town).filter { it.isNotBlank() }.joinToString(" "),
 ).filter { it.isNotBlank() }.joinToString("\n")
+
+@Composable
+private fun SplitCard(state: UiState, amazonOrderId: String, plentyOrder: PlentyOrder, vm: OrdersViewModel) {
+    val record = state.plenty.splits[amazonOrderId]
+    if (record != null) {
+        Text(
+            if (record.error == null) "✓ In ${record.deliveryOrderIds.size} Lieferaufträge aufgeteilt" +
+                record.deliveryOrderIds.filterNotNull().takeIf { it.isNotEmpty() }?.joinToString(", ", " (", ")").orEmpty()
+            else "✗ Aufteilung unvollständig (${record.deliveryOrderIds.size} von ${record.plannedPackages} angelegt): ${record.error}",
+            color = if (record.error == null) SuccessGreen else CancelRed,
+        )
+        return
+    }
+    if (plentyOrder.hasDeliveryOrders == true) {
+        Text("Für diesen Auftrag gibt es in Plentymarkets bereits Lieferaufträge.", style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    val articles = plentyOrder.orderItems.filter { it.isArticle }
+    if (articles.isEmpty()) return
+    val limits = state.articles.maxPerPackage
+    val missing = articles.filter { limits[it.itemVariationId] == null }
+    val plan = remember(plentyOrder, limits) { vm.planPackages(plentyOrder) }
+    var confirm by remember { mutableStateOf(false) }
+
+    if (!plan.needsSplit) {
+        if (missing.isNotEmpty()) {
+            Text(
+                "Paketaufteilung: Für ${missing.size} Artikel ist keine Paketgröße hinterlegt (Artikelliste ☰).",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        return
+    }
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Passt nicht in ein Paket: Aufteilung in ${plan.packageCount} Lieferaufträge", fontWeight = FontWeight.Bold)
+            plan.packages.forEachIndexed { i, pkg ->
+                Text("Paket ${i + 1}: " + pkg.joinToString(", ") { "${it.quantity} × ${it.line.name}" },
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            if (missing.isNotEmpty()) {
+                Text("⚠ Ohne Paketgröße (kommt komplett in Paket 1): " + missing.joinToString { it.orderItemName ?: "Artikel" },
+                    color = OverdueOrange, style = MaterialTheme.typography.bodySmall)
+            }
+            Button(onClick = { confirm = true }, enabled = !state.actionRunning, modifier = Modifier.fillMaxWidth()) {
+                Text(if (state.actionRunning) "Wird aufgeteilt …" else "Aufteilung bestätigen")
+            }
+        }
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("In ${plan.packageCount} Lieferaufträge aufteilen?") },
+            text = {
+                Text("Plentymarkets-Auftrag ${plentyOrder.id} wird in ${plan.packageCount} Lieferaufträge aufgeteilt " +
+                    "(ein Lieferauftrag je Paket). Versandkosten kommen in den ersten Lieferauftrag.")
+            },
+            confirmButton = {
+                TextButton(onClick = { confirm = false; vm.splitIntoDeliveryOrders(amazonOrderId, plentyOrder) }) { Text("Aufteilen") }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Abbrechen") } },
+        )
+    }
+}

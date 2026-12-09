@@ -27,6 +27,16 @@ data class AddressFixRecord(
 )
 
 @Serializable
+data class SplitRecord(
+    val amazonOrderId: String,
+    val plentyOrderId: Int,
+    val doneAtEpochMs: Long,
+    val deliveryOrderIds: List<Int?> = emptyList(),
+    val plannedPackages: Int = 0,
+    val error: String? = null,
+)
+
+@Serializable
 data class PlentyState(
     val fetchedAtEpochMs: Long = 0,
     /** Plenty-Aufträge nach Amazon-Bestellnummer. */
@@ -35,6 +45,7 @@ data class PlentyState(
     val inCheckStatus: Set<String> = emptySet(),
     val addressFixes: Map<String, AddressFixRecord> = emptyMap(),
     val cancellations: Map<String, CancelRecord> = emptyMap(),
+    val splits: Map<String, SplitRecord> = emptyMap(),
     val error: String? = null,
 )
 

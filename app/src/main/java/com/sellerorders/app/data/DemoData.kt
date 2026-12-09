@@ -123,6 +123,13 @@ object DemoData {
         ),
     )
 
+    fun plentyArticles(): List<com.sellerorders.app.plenty.PlentyArticle> = listOf(
+        com.sellerorders.app.plenty.PlentyArticle(2001, 1, "FL-750-BL", "Edelstahl-Trinkflasche 750 ml, blau", 120.0),
+        com.sellerorders.app.plenty.PlentyArticle(2002, 2, "DK-01", "Ersatzdeckel für Trinkflasche", 300.0),
+        com.sellerorders.app.plenty.PlentyArticle(2003, 3, "BT-SPK-01", "Bluetooth-Lautsprecher wasserdicht", 15.0),
+        com.sellerorders.app.plenty.PlentyArticle(2004, 4, "BAG-3", "Baumwoll-Einkaufsbeutel 3er Set", 80.0),
+    )
+
     fun plentyOrders(): List<PlentyOrder> {
         fun order(id: Int, amazonId: String, status: Double, address: PlentyAddress) = PlentyOrder(
             id = id, statusId = status, referrerId = 4.01,
@@ -141,6 +148,14 @@ object DemoData {
                 address1 = "Seestraße", address2 = "9", postalCode = "70173", town = "Stuttgart", countryId = 1)),
             order(1003, "305-5555555-2222222", 2.0, PlentyAddress(id = 503, name2 = "Anna", name3 = "Schmidt",
                 address1 = "Packstation 123", address3 = "Postnummer 87654321", postalCode = "50667", town = "Köln", countryId = 1)),
-        )
+        ).map { o ->
+            if (o.id != 1001) o else o.copy(
+                orderItems = listOf(
+                    com.sellerorders.app.plenty.PlentyOrderItem(9001, 1, 2001, 10.0, "Edelstahl-Trinkflasche 750 ml, blau"),
+                    com.sellerorders.app.plenty.PlentyOrderItem(9002, 1, 2002, 3.0, "Ersatzdeckel für Trinkflasche"),
+                    com.sellerorders.app.plenty.PlentyOrderItem(9003, 6, null, 1.0, "Versandkosten"),
+                ),
+            )
+        }
     }
 }

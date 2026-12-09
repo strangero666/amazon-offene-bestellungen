@@ -93,8 +93,23 @@ data class PlentyOrderProperty(
 }
 
 @Serializable
+data class PlentyOrderItem(
+    val id: Int,
+    val typeId: Int? = null,
+    val itemVariationId: Int? = null,
+    val quantity: Double = 0.0,
+    val orderItemName: String? = null,
+) {
+    /** Typ 1–3 = Artikel/Variante (inkl. Set/Bundle); Versandkosten u. a. haben andere Typen. */
+    val isArticle: Boolean get() = itemVariationId != null && itemVariationId > 0 && (typeId == null || typeId in 1..3)
+}
+
+@Serializable
 data class PlentyOrder(
     val id: Int,
+    val typeId: Int? = null,
+    val hasDeliveryOrders: Boolean? = null,
+    val orderItems: List<PlentyOrderItem> = emptyList(),
     val statusId: Double? = null,
     val statusName: String? = null,
     val referrerId: Double? = null,
@@ -132,6 +147,15 @@ data class PlentyOrderPage(
     val page: Int = 1,
     val isLastPage: Boolean = true,
     val entries: List<PlentyOrder> = emptyList(),
+)
+
+@Serializable
+data class PlentyArticle(
+    val variationId: Int,
+    val itemId: Int? = null,
+    val number: String? = null,
+    val name: String,
+    val stockNet: Double = 0.0,
 )
 
 class PlentyException(message: String, val httpCode: Int? = null) : Exception(message)

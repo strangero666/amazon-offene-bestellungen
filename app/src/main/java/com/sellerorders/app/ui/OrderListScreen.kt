@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
@@ -64,6 +65,11 @@ fun OrderListScreen(state: UiState, vm: OrdersViewModel) {
                             if (state.unansweredCount > 0) Badge { Text("${state.unansweredCount}") }
                         }) {
                             Icon(Icons.Default.Email, contentDescription = "Käufernachrichten")
+                        }
+                    }
+                    if (state.plentyEnabled) {
+                        IconButton(onClick = vm::openArticles) {
+                            Icon(Icons.Default.List, contentDescription = "Artikel & Paketgrößen")
                         }
                     }
                     IconButton(onClick = vm::refresh, enabled = !state.loading) {
