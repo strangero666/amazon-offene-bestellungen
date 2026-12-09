@@ -7,3 +7,7 @@ build/
 /captures
 *.keystore
 *.jks
+
+
+# Signierschlüssel nie einchecken (liegt als GitHub-Secret)
+signing/

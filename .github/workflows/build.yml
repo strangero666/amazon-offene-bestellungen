@@ -16,12 +16,29 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
+      - name: Signierschlüssel aus GitHub-Secrets holen
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
+            mkdir -p signing
+            echo "$KEYSTORE_BASE64" | base64 -d > signing/release.jks
+            printf 'storeFile=signing/release.jks\nstorePassword=%s\nkeyAlias=offenebestellungen\nkeyPassword=%s\n' "$KEYSTORE_PASSWORD" "$KEYSTORE_PASSWORD" > signing/release.properties
+            echo "Fester Signierschlüssel wird verwendet."
+          else
+            echo "::warning::Kein Signierschlüssel hinterlegt (Secrets KEYSTORE_BASE64/KEYSTORE_PASSWORD). Updates lassen sich dann nicht drüberinstallieren."
+          fi
       - name: Tests
         run: ./gradlew --no-daemon testDebugUnitTest
       - name: APK bauen
         run: ./gradlew --no-daemon assembleRelease
       - name: APK umbenennen
         run: cp app/build/outputs/apk/release/app-release.apk OffeneBestellungen.apk
+      - name: Signatur anzeigen
+        run: |
+          APKSIGNER=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)apksigner
+          $APKSIGNER verify --print-certs OffeneBestellungen.apk | grep -E "DN|SHA-256"
       - uses: actions/upload-artifact@v4
         with:
           name: OffeneBestellungen-apk

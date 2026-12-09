@@ -25,6 +25,8 @@ Die App nutzt die neue **Orders API v2026-01-01** der Selling Partner API (SP-AP
 
 Jede Änderung am Code baut automatisch eine neue APK (Reiter **Actions** → „APK bauen“).
 
+**Updates drüberinstallieren:** Android installiert ein Update nur, wenn es mit demselben Schlüssel signiert ist wie die installierte Version. Der feste Schlüssel liegt als GitHub-Secrets im Repo (Settings → Secrets and variables → Actions): `KEYSTORE_BASE64` (Schlüsseldatei, Base64) und `KEYSTORE_PASSWORD`. Diese Secrets nicht löschen oder ändern, sonst muss die App wieder einmal deinstalliert werden. Fehlen sie, signiert der Build mit einem wechselnden Debug-Schlüssel und zeigt eine Warnung.
+
 ## 2. Zugangsdaten bei Amazon erstellen (einmalig, ca. 10 Minuten)
 
 Du brauchst drei Werte: **Client-ID**, **Client-Secret** und **Refresh-Token**. Alles passiert im Seller Central, angemeldet mit dem Hauptkonto (Administrator).

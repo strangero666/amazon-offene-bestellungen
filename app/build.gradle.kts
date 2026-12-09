@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -13,15 +15,32 @@ android {
         applicationId = "com.sellerorders.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.3"
+        // Jeder GitHub-Build bekommt eine höhere Versionsnummer, damit Updates sich drüberinstallieren lassen.
+        versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0) + 100
+        versionName = "1.4"
+    }
+
+    // Fester Signierschlüssel: Android installiert Updates nur drüber, wenn jede Version
+    // mit demselben Schlüssel signiert ist.
+    val signingProps = Properties().apply {
+        val f = rootProject.file("signing/release.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
+    val hasReleaseKey = signingProps.getProperty("storePassword") != null
+    signingConfigs {
+        create("release") {
+            storeFile = rootProject.file(signingProps.getProperty("storeFile", "signing/release.jks"))
+            storePassword = signingProps.getProperty("storePassword")
+            keyAlias = signingProps.getProperty("keyAlias")
+            keyPassword = signingProps.getProperty("keyPassword")
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Signiert mit dem Debug-Schlüssel, damit die APK ohne eigenen Keystore installierbar ist.
-            signingConfig = signingConfigs.getByName("debug")
+            // Ohne festen Schlüssel (z. B. lokal) mit dem Debug-Schlüssel signieren.
+            signingConfig = signingConfigs.getByName(if (hasReleaseKey) "release" else "debug")
         }
     }
     compileOptions {
