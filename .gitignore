@@ -7,3 +7,7 @@ build/
 /captures
 *.keystore
 *.jks
+
+
+# Fester Signierschlüssel liegt auf Wunsch des Inhabers im privaten Repo (signing/)
+!signing/release.jks
