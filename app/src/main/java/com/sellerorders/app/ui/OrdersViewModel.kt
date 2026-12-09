@@ -9,6 +9,8 @@ import com.sellerorders.app.api.sortedByUrgency
 import com.sellerorders.app.data.AppSettings
 import com.sellerorders.app.data.MessageCache
 import com.sellerorders.app.data.PlentyState
+import com.sellerorders.app.data.ArticleData
+import com.sellerorders.app.data.ArticleStore
 import com.sellerorders.app.data.PlentyStateStore
 import com.sellerorders.app.plenty.PlentyAddress
 import com.sellerorders.app.plenty.PlentyOrder
@@ -27,6 +29,7 @@ sealed interface Screen {
     data class Detail(val orderId: String) : Screen
     data object Settings : Screen
     data object Messages : Screen
+    data object Articles : Screen
     data class Message(val messageId: String, val from: Screen = Messages) : Screen
 }
 
@@ -61,6 +64,9 @@ data class UiState(
     val actionRunning: Boolean = false,
     val actionError: String? = null,
     val actionDone: String? = null,
+    val articles: ArticleData = ArticleData(),
+    val articlesLoading: Boolean = false,
+    val articlesError: String? = null,
 ) {
     fun plentyFor(amazonOrderId: String): PlentyOrder? = plenty.orders[amazonOrderId]
 
@@ -84,7 +90,7 @@ data class UiState(
 }
 
 class OrdersViewModel(app: Application) : AndroidViewModel(app) {
-    private val repo = OrdersRepository(SettingsStore(app), OrderCache(app), MessageCache(app), PlentyStateStore(app))
+    private val repo = OrdersRepository(SettingsStore(app), OrderCache(app), MessageCache(app), PlentyStateStore(app), ArticleStore(app))
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state
 
@@ -103,6 +109,7 @@ class OrdersViewModel(app: Application) : AndroidViewModel(app) {
             replies = repo.cachedMessages().replies,
             plentyEnabled = repo.plentyEnabled(),
             plenty = repo.plentyState(),
+            articles = repo.articles(),
         )
         // Beim Start automatisch laden, wenn der letzte Abruf älter als 5 Minuten ist.
         val stale = cached == null || System.currentTimeMillis() - cached.fetchedAtEpochMs > 5 * 60_000
@@ -162,6 +169,35 @@ class OrdersViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshCancelFeed(amazonOrderId: String) = runAction("Stand bei Amazon abgefragt.") {
         repo.refreshCancelFeed(amazonOrderId)
     }
+
+    fun openArticles() {
+        _state.update { it.copy(screen = Screen.Articles) }
+        val a = _state.value.articles
+        if (a.articles.isEmpty() || System.currentTimeMillis() - a.fetchedAtEpochMs > 60 * 60_000) refreshArticles()
+    }
+
+    fun refreshArticles() {
+        if (!_state.value.plentyEnabled || _state.value.articlesLoading) return
+        _state.update { it.copy(articlesLoading = true, articlesError = null) }
+        viewModelScope.launch {
+            try {
+                val a = repo.refreshArticles()
+                _state.update { it.copy(articlesLoading = false, articles = a) }
+            } catch (e: Exception) {
+                _state.update { it.copy(articlesLoading = false, articlesError = e.message ?: e.javaClass.simpleName) }
+            }
+        }
+    }
+
+    fun setMaxPerPackage(variationId: Int, max: Int?) {
+        val a = repo.setMaxPerPackage(variationId, max)
+        _state.update { it.copy(articles = a) }
+    }
+
+    fun planPackages(order: PlentyOrder) = repo.planPackages(order)
+
+    fun splitIntoDeliveryOrders(amazonOrderId: String, order: PlentyOrder) =
+        runAction("Lieferaufträge in Plentymarkets angelegt.") { repo.splitIntoDeliveryOrders(amazonOrderId, order) }
 
     fun refreshMessages() {
         if (!_state.value.messagesEnabled || _state.value.messagesLoading) return

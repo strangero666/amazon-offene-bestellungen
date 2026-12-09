@@ -94,6 +94,8 @@ Hinweise: Antworten nur auf Nachrichten, die der Käufer geschickt hat. Keine Li
 
 Für beides fragt die App beim Aktualisieren den Plenty-Status jeder offenen Amazon-Bestellung ab (bis zu 150 Aufträge). Die Statuswerte sind in den Einstellungen änderbar.
 
+**Aufteilen in Lieferaufträge (Pakete):** Über das Listen-Symbol ☰ oben öffnest du „Artikel & Paketgrößen“: alle aktiven Artikel mit Lagerbestand aus Plenty. Dort trägst du je Artikel ein, wie viele Stück maximal in ein Paket passen (gespeichert auf dem Handy). Passt ein Auftrag danach nicht in ein Paket, zeigt die Detailansicht die vorgeschlagene Aufteilung (gemischte Pakete werden anteilig aufgefüllt). „Aufteilung bestätigen“ legt in Plenty einen Lieferauftrag je Paket an (`POST /rest/orders/{id}/delivery_orders`); Versandkosten kommen in den ersten Lieferauftrag. Bitte zuerst an einem Testauftrag prüfen.
+
 ## 5. Gut zu wissen
 
 - **Abrufgrenze:** Amazon erlaubt für die Bestellsuche nur wenige Abrufe (kurz hintereinander ca. 20, danach etwa einer alle 3 Minuten). Die App merkt sich den letzten Stand und lädt beim Öffnen nur neu, wenn er älter als 5 Minuten ist. Neu laden: nach unten ziehen oder ↻ tippen.

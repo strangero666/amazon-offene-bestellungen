@@ -17,7 +17,7 @@ android {
         targetSdk = 35
         // Jeder GitHub-Build bekommt eine höhere Versionsnummer, damit Updates sich drüberinstallieren lassen.
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0) + 100
-        versionName = "1.4"
+        versionName = "1.5"
     }
 
     // Fester Signierschlüssel: Android installiert Updates nur drüber, wenn jede Version
