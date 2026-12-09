@@ -26,8 +26,10 @@ jobs:
             echo "$KEYSTORE_BASE64" | base64 -d > signing/release.jks
             printf 'storeFile=signing/release.jks\nstorePassword=%s\nkeyAlias=offenebestellungen\nkeyPassword=%s\n' "$KEYSTORE_PASSWORD" "$KEYSTORE_PASSWORD" > signing/release.properties
             echo "Fester Signierschlüssel wird verwendet."
+          elif [ -f signing/release.jks ] && [ -f signing/release.properties ]; then
+            echo "Fester Signierschlüssel aus dem Repo wird verwendet."
           else
-            echo "::warning::Kein Signierschlüssel hinterlegt (Secrets KEYSTORE_BASE64/KEYSTORE_PASSWORD). Updates lassen sich dann nicht drüberinstallieren."
+            echo "::warning::Kein Signierschlüssel gefunden. Updates lassen sich dann nicht drüberinstallieren."
           fi
       - name: Tests
         run: ./gradlew --no-daemon testDebugUnitTest
