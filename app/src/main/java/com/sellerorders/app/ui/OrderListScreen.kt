@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -14,6 +15,7 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -31,8 +33,12 @@ private enum class Filter(val label: String) { ALL("Alle"), CANCEL("Stornoanfrag
 @Composable
 fun OrderListScreen(state: UiState, vm: OrdersViewModel) {
     var filter by remember { mutableStateOf(Filter.ALL) }
+    // „AMZ nicht bestätigt“: blendet Aufträge mit gebuchtem Warenausgang (Plenty-Status 7) aus. Standardmäßig an.
+    var onlyNotConfirmed by rememberSaveable { mutableStateOf(true) }
+    val bookedCount = state.orders.count { state.goodsIssueBooked(it.orderId) }
+    val base = if (onlyNotConfirmed) state.orders.filterNot { state.goodsIssueBooked(it.orderId) } else state.orders
     val query = state.search.trim().lowercase()
-    val visible = state.orders.filter { o ->
+    val visible = base.filter { o ->
         when (filter) {
             Filter.ALL -> true
             Filter.CANCEL -> o.hasCancellationRequest
@@ -51,7 +57,7 @@ fun OrderListScreen(state: UiState, vm: OrdersViewModel) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Offene Bestellungen (${state.orders.size})") },
+                title = { Text("Offene Bestellungen (${base.size})") },
                 actions = {
                     IconButton(onClick = vm::openMessages) {
                         BadgedBox(badge = {
@@ -94,14 +100,24 @@ fun OrderListScreen(state: UiState, vm: OrdersViewModel) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                     ) {
+                        FilterChip(
+                            selected = onlyNotConfirmed,
+                            onClick = { onlyNotConfirmed = !onlyNotConfirmed },
+                            label = {
+                                Text("AMZ nicht bestätigt" + if (onlyNotConfirmed && bookedCount > 0) " (+$bookedCount ausgeblendet)" else "")
+                            },
+                            leadingIcon = if (onlyNotConfirmed) {
+                                { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                            } else null,
+                        )
                         Filter.entries.forEach { f ->
                             val count = when (f) {
-                                Filter.ALL -> state.orders.size
-                                Filter.CANCEL -> state.orders.count { it.hasCancellationRequest }
-                                Filter.MESSAGES -> state.orders.count { state.messagesFor(it.orderId).isNotEmpty() }
-                                Filter.ADDRESS -> state.orders.count { state.needsAddressCheck(it.orderId) }
-                                Filter.OVERDUE -> state.orders.count { it.isOverdue() }
-                                Filter.TODAY -> state.orders.count { it.isDueToday() }
+                                Filter.ALL -> base.size
+                                Filter.CANCEL -> base.count { it.hasCancellationRequest }
+                                Filter.MESSAGES -> base.count { state.messagesFor(it.orderId).isNotEmpty() }
+                                Filter.ADDRESS -> base.count { state.needsAddressCheck(it.orderId) }
+                                Filter.OVERDUE -> base.count { it.isOverdue() }
+                                Filter.TODAY -> base.count { it.isDueToday() }
                             }
                             FilterChip(
                                 selected = filter == f,
@@ -139,6 +155,8 @@ fun OrderListScreen(state: UiState, vm: OrdersViewModel) {
                         order,
                         messageCount = msgs.size,
                         unanswered = msgs.count { !state.isAnswered(it) },
+                        giftCard = state.hasGiftCard(order.orderId),
+                        goodsIssueBooked = state.goodsIssueBooked(order.orderId),
                         plentyHint = when {
                             state.addressFixFailed(order.orderId) -> "Adresskorrektur fehlgeschlagen"
                             state.needsAddressCheck(order.orderId) -> "Plenty: Adresse prüfen"
@@ -181,9 +199,18 @@ fun StatusChip(text: String, color: Color, textColor: Color = Color.White) {
 val CancelRed = Color(0xFFC62828)
 val OverdueOrange = Color(0xFFEF6C00)
 val TodayAmber = Color(0xFFF9A825)
+val GiftPurple = Color(0xFF7B1FA2)
 
 @Composable
-fun OrderCard(order: Order, messageCount: Int = 0, unanswered: Int = 0, plentyHint: String? = null, onClick: () -> Unit) {
+fun OrderCard(
+    order: Order,
+    messageCount: Int = 0,
+    unanswered: Int = 0,
+    plentyHint: String? = null,
+    giftCard: Boolean = false,
+    goodsIssueBooked: Boolean = false,
+    onClick: () -> Unit,
+) {
     val cancel = order.hasCancellationRequest
     Card(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
@@ -206,12 +233,17 @@ fun OrderCard(order: Order, messageCount: Int = 0, unanswered: Int = 0, plentyHi
                 Text(order.orderId, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Text(formatMoney(order.proceeds?.grandTotal), fontWeight = FontWeight.Bold)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+            ) {
                 StatusChip(statusLabel(order.status), MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary)
                 when {
                     order.isOverdue() -> StatusChip("Versand überfällig", OverdueOrange)
                     order.isDueToday() -> StatusChip("Heute versenden", TodayAmber, Color.Black)
                 }
+                if (giftCard) StatusChip("🎁 Mit Geschenkkarte", GiftPurple)
+                if (goodsIssueBooked) StatusChip("Warenausgang gebucht", SuccessGreen)
                 if (messageCount > 0) {
                     StatusChip(
                         "✉ $messageCount" + if (unanswered > 0) " offen" else "",

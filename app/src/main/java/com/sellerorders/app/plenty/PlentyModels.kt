@@ -16,6 +16,10 @@ data class PlentyConfig(
     val addressCheckStatus: Double = 2.0,
     /** Status nach erfolgter Adresskorrektur (Standard 5 = Freigabe Versand). */
     val releaseStatus: Double = 5.0,
+    /** Warenausgang gebucht (Standard 7): bei Amazon noch nicht als versandt bestätigt. */
+    val shippedStatus: Double = 7.0,
+    /** Auftrag mit Geschenkkarte (Standard 4.1). */
+    val giftCardStatus: Double = 4.1,
 ) {
     val isComplete: Boolean get() = baseUrl.isNotBlank() && username.isNotBlank() && password.isNotBlank()
 
@@ -106,6 +110,9 @@ data class PlentyOrder(
             ?: addressRelations.firstOrNull { it.typeId == RELATION_BILLING }?.addressId
 
     val deliveryAddress: PlentyAddress? get() = addresses.firstOrNull { it.id == deliveryAddressId }
+
+    /** Exakter Vergleich ohne Unterstatus (z. B. 4.1). */
+    fun hasExactStatus(status: Double): Boolean = statusId?.let { Math.abs(it - status) < 0.0001 } == true
 
     fun hasStatus(status: Double): Boolean {
         val s = statusId ?: return false

@@ -86,6 +86,12 @@ Hinweise: Antworten nur auf Nachrichten, die der Käufer geschickt hat. Keine Li
 
 **DHL-Adresskorrektur:** Die App lädt bei jedem Aktualisieren alle Plenty-Aufträge im Status 2. Passende Amazon-Bestellungen tragen das Kennzeichen „Plenty: Adresse prüfen“ (Filter „Adresse prüfen“). In der Detailansicht siehst du die bisherige Adresse und einen Vorschlag (Hausnummer getrennt, Packstation/Postfiliale mit Postnummer, PLZ bereinigt, Firma bei Packstation entfernt …). Du kannst jedes Feld noch ändern. „Korrektur übernehmen“ ändert die Lieferadresse in Plenty und setzt den Status auf 5. Landet der Auftrag danach wieder im Status 2, zeigt die App „Adresskorrektur fehlgeschlagen“ und bietet die Korrektur erneut an.
 
+**Warenausgang gebucht (Status 7):** Aufträge, deren Warenausgang in Plenty schon gebucht ist, sind in der Übersicht ausgeblendet, solange der Filter **„AMZ nicht bestätigt“** aktiv ist (Standard). Filter abwählen, um sie zu sehen; sie tragen dann das Kennzeichen „Warenausgang gebucht“.
+
+**Mit Geschenkkarte (Status 4.1):** Aufträge im Plenty-Status 4.1 tragen das Kennzeichen „🎁 Mit Geschenkkarte“.
+
+Für beides fragt die App beim Aktualisieren den Plenty-Status jeder offenen Amazon-Bestellung ab (bis zu 150 Aufträge). Die Statuswerte sind in den Einstellungen änderbar.
+
 ## 5. Gut zu wissen
 
 - **Abrufgrenze:** Amazon erlaubt für die Bestellsuche nur wenige Abrufe (kurz hintereinander ca. 20, danach etwa einer alle 3 Minuten). Die App merkt sich den letzten Stand und lädt beim Öffnen nur neu, wenn er älter als 5 Minuten ist. Neu laden: nach unten ziehen oder ↻ tippen.

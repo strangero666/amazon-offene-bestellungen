@@ -12,6 +12,8 @@ import com.sellerorders.app.plenty.PlentyClient
 import com.sellerorders.app.plenty.PlentyOrder
 import kotlinx.coroutines.delay
 
+private const val MAX_PLENTY_LOOKUPS = 150
+
 class OrdersRepository(
     private val settingsStore: SettingsStore,
     private val cache: OrderCache,
@@ -120,28 +122,49 @@ class OrdersRepository(
     private fun demoPlentyOrders(state: PlentyState): Map<String, PlentyOrder> =
         DemoData.plentyOrders().associateBy { it.externalOrderId!! }.mapValues { (k, v) -> state.orders[k] ?: v }
 
-    /** Lädt alle Plenty-Aufträge im Prüfstatus (Standard 2) und ordnet sie den Amazon-Bestellungen zu. */
-    suspend fun refreshPlenty(): PlentyState {
+    /**
+     * Aktualisiert den Plenty-Stand der offenen Amazon-Bestellungen:
+     * 1. alle Plenty-Aufträge im Prüfstatus (Standard 2) in einem Abruf,
+     * 2. für alle übrigen Amazon-Bestellungen einzeln über die externe Auftragsnummer
+     *    (damit Status wie 4.1 = Geschenkkarte oder 7 = Warenausgang gebucht bekannt sind).
+     */
+    suspend fun refreshPlenty(amazonOrderIds: List<String>): PlentyState {
         val settings = settingsStore.load()
         val state = plentyStore.read()
         val checkStatus = settings.plenty.addressCheckStatus
-        val inCheck: List<PlentyOrder> = when {
-            settings.demoMode -> demoPlentyOrders(state).values.filter { it.hasStatus(checkStatus) }
-            settings.plenty.isComplete -> plenty(settings).ordersWithStatus(checkStatus)
+        val found = mutableMapOf<String, PlentyOrder>()
+        val notFound = mutableSetOf<String>()
+        var error: String? = null
+        when {
+            settings.demoMode -> {
+                val demo = demoPlentyOrders(state)
+                found.putAll(demo)
+                notFound += amazonOrderIds.filter { it !in demo }
+            }
+            settings.plenty.isComplete -> {
+                val client = plenty(settings)
+                client.ordersWithStatus(checkStatus).forEach { o -> o.externalOrderId?.let { found[it] = o } }
+                // Einzelabfragen nacheinander (Plenty erlaubt ca. 200 Lesezugriffe pro Minute).
+                for (id in amazonOrderIds.filter { it !in found }.take(MAX_PLENTY_LOOKUPS)) {
+                    try {
+                        val o = client.findByExternalOrderId(id)
+                        if (o != null) found[id] = o else notFound += id
+                    } catch (e: Exception) {
+                        error = e.message
+                        if ((e as? com.sellerorders.app.plenty.PlentyException)?.httpCode in listOf(401, 403, 429)) break
+                    }
+                }
+            }
             else -> return state
         }
-        val byAmazon = inCheck.mapNotNull { o -> o.externalOrderId?.let { it to o } }.toMap()
-        // Bekannte Aufträge, die nicht mehr im Prüfstatus sind, behalten ihren zuletzt bekannten Stand.
         val merged = state.orders.toMutableMap()
-        if (settings.demoMode) merged.putAll(demoPlentyOrders(state))
-        merged.putAll(byAmazon)
-        state.orders.keys.filter { it !in byAmazon && merged[it]?.hasStatus(checkStatus) == true && !settings.demoMode }
-            .forEach { key -> merged[key] = merged[key]!!.copy(statusId = null) } // Status unbekannt -> neu abfragen
+        merged.putAll(found)
+        notFound.forEach { merged.remove(it) }
         val newState = state.copy(
             fetchedAtEpochMs = System.currentTimeMillis(),
             orders = merged,
-            inCheckStatus = byAmazon.keys,
-            error = null,
+            inCheckStatus = merged.filterValues { it.hasStatus(checkStatus) }.keys,
+            error = error,
         )
         plentyStore.write(newState)
         return newState

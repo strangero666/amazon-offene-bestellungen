@@ -70,6 +70,8 @@ fun SettingsScreen(
     var cancelStatus by remember { mutableStateOf(formatStatus(p0.cancelStatus)) }
     var checkStatus by remember { mutableStateOf(formatStatus(p0.addressCheckStatus)) }
     var releaseStatus by remember { mutableStateOf(formatStatus(p0.releaseStatus)) }
+    var shippedStatus by remember { mutableStateOf(formatStatus(p0.shippedStatus)) }
+    var giftStatus by remember { mutableStateOf(formatStatus(p0.giftCardStatus)) }
 
     val config = SpApiConfig(
         clientId, clientSecret, refreshToken, region,
@@ -95,6 +97,8 @@ fun SettingsScreen(
         cancelStatus = cancelStatus.replace(',', '.').toDoubleOrNull() ?: 8.0,
         addressCheckStatus = checkStatus.replace(',', '.').toDoubleOrNull() ?: 2.0,
         releaseStatus = releaseStatus.replace(',', '.').toDoubleOrNull() ?: 5.0,
+        shippedStatus = shippedStatus.replace(',', '.').toDoubleOrNull() ?: 7.0,
+        giftCardStatus = giftStatus.replace(',', '.').toDoubleOrNull() ?: 4.1,
     )
     val canSave = demo || config.isComplete
 
@@ -256,6 +260,12 @@ fun SettingsScreen(
                 OutlinedTextField(releaseStatus, { releaseStatus = it }, label = { Text("Danach Status") },
                     singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
                 OutlinedTextField(cancelStatus, { cancelStatus = it }, label = { Text("Storno-Status") },
+                    singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(shippedStatus, { shippedStatus = it }, label = { Text("Warenausgang gebucht") },
+                    singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                OutlinedTextField(giftStatus, { giftStatus = it }, label = { Text("Mit Geschenkkarte") },
                     singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
             }
 

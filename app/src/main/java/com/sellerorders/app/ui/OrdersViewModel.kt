@@ -63,6 +63,14 @@ data class UiState(
     val actionDone: String? = null,
 ) {
     fun plentyFor(amazonOrderId: String): PlentyOrder? = plenty.orders[amazonOrderId]
+
+    /** Plenty-Status 7: Warenausgang gebucht, bei Amazon aber noch offen. */
+    fun goodsIssueBooked(amazonOrderId: String): Boolean =
+        plentyFor(amazonOrderId)?.hasStatus(settings?.plenty?.shippedStatus ?: 7.0) == true
+
+    /** Plenty-Status 4.1: Auftrag mit Geschenkkarte. */
+    fun hasGiftCard(amazonOrderId: String): Boolean =
+        plentyFor(amazonOrderId)?.hasExactStatus(settings?.plenty?.giftCardStatus ?: 4.1) == true
     fun needsAddressCheck(amazonOrderId: String) = amazonOrderId in plenty.inCheckStatus
     fun addressFixFailed(amazonOrderId: String) =
         needsAddressCheck(amazonOrderId) && plenty.addressFixes.containsKey(amazonOrderId)
@@ -110,8 +118,8 @@ class OrdersViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(plentyLoading = true, plentyError = null) }
         viewModelScope.launch {
             try {
-                val p = repo.refreshPlenty()
-                _state.update { it.copy(plentyLoading = false, plenty = p) }
+                val p = repo.refreshPlenty(_state.value.orders.map { it.orderId })
+                _state.update { it.copy(plentyLoading = false, plenty = p, plentyError = p.error) }
             } catch (e: Exception) {
                 _state.update { it.copy(plentyLoading = false, plentyError = e.message ?: e.javaClass.simpleName) }
             }
@@ -124,7 +132,7 @@ class OrdersViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val p = repo.lookupPlenty(amazonOrderId)
-                _state.update { it.copy(plentyLoading = false, plenty = p) }
+                _state.update { it.copy(plentyLoading = false, plenty = p, plentyError = p.error) }
             } catch (e: Exception) {
                 _state.update { it.copy(plentyLoading = false, plentyError = e.message ?: e.javaClass.simpleName) }
             }
@@ -199,7 +207,6 @@ class OrdersViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refresh() {
         refreshMessages()
-        refreshPlenty()
         if (_state.value.loading) return
         _state.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
@@ -215,8 +222,10 @@ class OrdersViewModel(app: Application) : AndroidViewModel(app) {
                         details = emptyMap(),
                     )
                 }
+                refreshPlenty()
             } catch (e: SpApiException) {
                 _state.update { it.copy(loading = false, error = e.message) }
+                refreshPlenty()
             } catch (e: Exception) {
                 _state.update { it.copy(loading = false, error = "Unerwarteter Fehler: ${e.message ?: e.javaClass.simpleName}") }
             }

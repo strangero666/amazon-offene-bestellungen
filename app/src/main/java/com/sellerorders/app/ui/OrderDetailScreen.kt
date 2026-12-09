@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.sellerorders.app.api.*
+import com.sellerorders.app.plenty.formatStatus
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,6 +76,13 @@ fun OrderDetailScreen(state: UiState, orderId: String, vm: OrdersViewModel, onBa
                             MessageCard(m, answered = state.isAnswered(m)) { onOpenMessage(m.messageId) }
                         }
                     }
+                }
+
+                if (state.hasGiftCard(order.orderId)) {
+                    Banner("🎁 Mit Geschenkkarte (Plenty-Status ${formatStatus(state.plentyFor(order.orderId)?.statusId)})", isError = false)
+                }
+                if (state.goodsIssueBooked(order.orderId)) {
+                    Banner("Warenausgang in Plentymarkets gebucht – bei Amazon noch nicht als versandt bestätigt.", isError = false)
                 }
 
                 Section("Übersicht") {
